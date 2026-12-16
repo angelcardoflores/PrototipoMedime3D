@@ -1,4 +1,4 @@
-"""El personaje como un muñeco de plástico esmaltado: alto y esbelto, muy brillante, con las dos mitades unidas a ras, brazos de aleta y las patas de siempre.
+"""El personaje como un muñeco de plástico esmaltado: alto y esbelto, muy brillante, con las dos mitades unidas a ras, las patas de siempre y, en vez de brazos, dos manoplas que solo salen en los gestos.
 
 Parte del mismo blender/medime-pastilla.glb que los demás y deja medime-esmalte.glb, esmalte.js y blender/medime-esmalte.blend.
 La silueta es distinta de la de los otros aspectos: estas medidas tienen que ser las mismas que las de TELAS.esmalte en pastilla.html.
@@ -32,11 +32,36 @@ def media_capsula(hacia):
     return (borde + pared + cupula)[::hacia]
 
 
-def aleta():
-    """Brazo de aleta: corto, aplastado y terminado en punta redonda."""
-    p, v = capsula.brazo(40, 40, hombro=.056, mano=.098, largo=.175)
-    p = p * (.74, 1.1, 1)
-    return p + (.012, 0, -.045), v
+def bola_estirada(p, a, b, radio):
+    """Distancia de los puntos p a la bola de ese radio estirada entre a y b."""
+    ab = np.subtract(b, a)
+    k = np.clip(((p - a) @ ab) / (ab @ ab), 0, 1)
+    return np.linalg.norm(p - a - k[..., None] * ab, axis=-1) - radio
+
+
+def distancia_a_la_manopla(p, fundido=.026):
+    """Palma y pulgar fundidos. Los dedos van hacia +Z y el pulgar hacia +X."""
+    palma = bola_estirada(p, (0, 0, -.026), (-.004, 0, .062), .088)
+    pulgar = bola_estirada(p, (.03, 0, -.045), (.106, 0, .008), .046)
+    h = np.clip(.5 + .5 * (pulgar - palma) / fundido, 0, 1)
+    return pulgar * (1 - h) + palma * h - fundido * h * (1 - h)
+
+
+def manopla(filas=56, columnas=56, lejos=.25, giro=.5):
+    """Mano suelta, sin brazo: la página la saca del costado cuando un gesto la levanta.
+    Cuelga a esa distancia del hombro y va girada para que, levantada, los dedos apunten hacia arriba y el pulgar hacia la cara."""
+    a = np.linspace(0, math.pi, filas)
+    b = np.linspace(0, 2 * math.pi, columnas, endpoint=False)[:, None]
+    hacia = np.dstack([np.cos(b) * np.sin(a), np.sin(b) * np.sin(a), np.broadcast_to(-np.cos(a), (columnas, filas))])
+    cerca, fuera = np.zeros((columnas, filas)), np.full((columnas, filas), .3)
+    for _ in range(30):                                # desde el centro, hasta dónde llega la mano en cada dirección
+        medio = (cerca + fuera) / 2
+        dentro = distancia_a_la_manopla(hacia * medio[..., None]) < 0
+        cerca, fuera = np.where(dentro, medio, cerca), np.where(dentro, fuera, medio)
+    x, y, z = np.moveaxis(hacia * cerca[..., None] * (1, .8, 1), -1, 0)
+    c, s = math.cos(giro), math.sin(giro)
+    # Boca abajo (los dedos, lejos del hombro) e inclinada hacia fuera
+    return np.dstack([x * c + z * s, -y, x * s - z * c - lejos])[::-1], np.linspace(0, 1, filas)
 
 
 def pie(original, estrecho=.92, juntar=.015):
@@ -93,7 +118,7 @@ def construir(o):
 
     cuerpo.data.materials.append(esmalte("tapa", cuerpo, 1024, azul))
     fondo.data.materials.append(esmalte("cuerpo", fondo, 1024, crema, ("Cuerpo", "Pierna_L", "Pierna_R"), crema_hondo))
-    capsula.vestir_extremidad(o, "Brazo", *aleta(), lambda b: capsula.color_de_gelatina("esmalte_brazo", b, 256, azul, azul, lambda f: f * 0))
+    capsula.vestir_extremidad(o, "Brazo", *manopla(), lambda b: capsula.color_de_gelatina("esmalte_brazo", b, 256, azul, azul, lambda f: f * 0))
     capsula.vestir_extremidad(o, "Pierna", *pie(o["Pierna_L"]), lambda p: capsula.color_de_gelatina(
         "esmalte_pierna", p, 512, crema, crema, lambda f: f * 0, ("Esmalte_cuerpo",), hondo=crema_hondo * .6, difusa=.045))
     for nombre in ("Brazo_L", "Pierna_L"):

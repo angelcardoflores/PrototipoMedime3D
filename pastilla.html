@@ -36,7 +36,8 @@
   <h2>Gestos y movimientos</h2><div class="botones" id="gestos"></div>
   <h2>Hablar</h2><div class="botones" id="frases"></div>
   <div class="decir"><input id="texto" placeholder="Escribe una frase"><button id="decir">Decir</button></div>
-  <h2>Aspecto</h2><div class="botones" id="materiales"></div>
+  <!-- Los demás aspectos, ocultos: para volver a ofrecerlos, quitar hidden -->
+  <div hidden><h2>Aspecto</h2><div class="botones" id="materiales"></div></div>
   <label><input type="checkbox" id="logo" checked> Logo de Medimé</label>
   <label><input type="checkbox" id="emblema" checked> La M en la barriga</label>
   <label><input type="checkbox" id="raton"> Que siga el ratón con la mirada</label>
@@ -215,9 +216,9 @@ const geoBrazo = tornear([[.0001, -.54], [.035, -.535], [.065, -.52], [.088, -.4
     p.setZ(i, z);
   });
 // Los hombros salen por debajo de la costura, para que no la atraviesen
-const HOMBRO = -.03;   // respecto al radio del cuerpo
+const HOMBRO = -.03, ALTO_HOMBRO = -.1;   // respecto al radio del cuerpo y a su centro
 const brazos = [-1, 1].map(lado => {
-  const g = new THREE.Group(); g.position.set(lado * (RAD + HOMBRO), -.1, 0); torso.add(g);
+  const g = new THREE.Group(); g.position.set(lado * (RAD + HOMBRO), ALTO_HOMBRO, 0); torso.add(g);
   const forma = new THREE.Group(); forma.scale.set(1.12, .68, 1.12); g.add(forma);
   parte(geoBrazo.clone(), (x, y, z, c) => c.copy(azul), forma); return g;
 });
@@ -233,6 +234,8 @@ const piernas = [-1, 1].map(lado => {
   const g = new THREE.Group(); g.position.set(lado * .2, ALTO_CADERA, 0); g.scale.set(.88, .76, .88); g.rotation.y = lado * .2; raiz.add(g);
   parte(geoPierna.clone(), (x, y, z, c) => c.copy(crema), g); return g;
 });
+// La de montaje: la de los brazos cambia cuando se esconden
+const ESCALA_DE_SITIO = new Map([...brazos, ...piernas].map(g => [g, g.scale.clone()]));
 
 // ---------- Cara ----------
 const Z = new THREE.Vector3(0, 0, 1), nTmp = new THREE.Vector3();
@@ -416,14 +419,14 @@ async function aplicarModo(n) {
 const casillaEmblema = document.getElementById('emblema');
 // boca y ojos: cuánto se separan del cuerpo, para que no los tape el pelo ni el cristal; tamOjo, altoMejilla, tamMejilla y rubor: otros rasgos de la cara
 // silueta: el radio, la media longitud recta y el aplastado del cuerpo, si no son los de siempre
-// brazos: hasta dónde se levantan, y cuánto se adelantan y se separan al hacerlo, para que las manos no choquen con la cúpula ni con las orejas
+// brazos: hasta dónde se levantan, y cuánto se adelantan, se separan y suben al hacerlo, para que las manos no choquen con la cúpula ni con las orejas; escondidos: solo salen al levantarse
 const CARA_DE_SERIE = { ojos: 0, boca: -.012, tamOjo: 1, altoMejilla: .165, tamMejilla: 1, rubor: texRubor };
-const SIN_TOPE = { tope: Math.PI, adelante: 0, fuera: 0 };
+const SIN_TOPE = { tope: Math.PI, adelante: 0, fuera: 0, sube: 0 };
 const TELAS = {
   pelito: { archivo: 'pelito.js', variable: 'PELITO', boca: -.004, piezas: [] },
   capsula: { archivo: 'capsula.js', variable: 'CAPSULA', piezas: [] },
-  fieltro: { archivo: 'fieltro.js', variable: 'FIELTRO', ojos: .026, boca: -.004, brazos: { tope: 2.42, adelante: .5, fuera: .04 }, piezas: [] },
-  esmalte: { archivo: 'esmalte.js', variable: 'ESMALTE', silueta: { rad: .53, med: .44, pz: .97 }, tamOjo: 1.14, altoMejilla: .128, tamMejilla: .8, rubor: texRuborNitido, piezas: [] },
+  fieltro: { archivo: 'fieltro.js', variable: 'FIELTRO', ojos: .026, boca: -.004, brazos: { ...SIN_TOPE, tope: 2.42, adelante: .5, fuera: .04 }, piezas: [] },
+  esmalte: { archivo: 'esmalte.js', variable: 'ESMALTE', silueta: { rad: .53, med: .44, pz: .97 }, brazos: { tope: Infinity, adelante: .1, fuera: .067, sube: .12, escondidos: true }, tamOjo: 1.14, altoMejilla: .128, tamMejilla: .8, rubor: texRuborNitido, piezas: [] },
 };
 function rasgos() { return { ...CARA_DE_SERIE, ...TELAS[modo] }; }
 function silueta() { return TELAS[modo]?.silueta ?? SILUETA; }
@@ -543,7 +546,7 @@ function colgarTela(pieza, sitio) {
   sitio.add(pieza);
   if (sitio !== torso) {   // el origen ya es la articulación, y la escala la trae aplicada
     pieza.position.set(0, 0, 0); pieza.quaternion.identity();
-    pieza.scale.set(1 / sitio.scale.x, 1 / sitio.scale.y, 1 / sitio.scale.z);
+    const { x, y, z } = ESCALA_DE_SITIO.get(sitio); pieza.scale.set(1 / x, 1 / y, 1 / z);
   } else if (pieza.name === 'Cuerpo') pieza.position.set(0, 0, 0);
 }
 function mostrarPiezas() {
@@ -861,7 +864,7 @@ function moverBocaAlHablar(dt) {
 // ---------- Panel ----------
 const NOMBRES_EXPR = { neutral: 'Neutral', contenta: 'Contenta', risa: 'Risa', sorpresa: 'Sorpresa', triste: 'Triste', preocupada: 'Preocupada', picara: 'Pícara', sueno: 'Sueño', enamorada: 'Enamorada' };
 const NOMBRES_GESTOS = { entrada: 'Entrada (como el vídeo)', saludar: 'Saludar', saltar: 'Saltar', bailar: 'Bailar', celebrar: 'Celebrar', si: 'Decir sí', no: 'Decir no', caminar: 'Caminar', susto: 'Susto', dormirse: 'Dormirse', toma: '¡Toma hecha!' };
-const NOMBRES_MODO = { capsula: 'Cápsula', esmalte: 'Esmalte', fieltro: 'Cristal y fieltro', suave: '3D mate', pelito: 'Pelito' };
+const NOMBRES_MODO = { esmalte: 'Esmalte', capsula: 'Cápsula', fieltro: 'Cristal y fieltro', suave: '3D mate', pelito: 'Pelito' };
 function botones(id, nombres, alPulsar, marcar) {
   const caja = document.getElementById(id);
   for (const [clave, texto] of Object.entries(nombres)) {
@@ -925,9 +928,16 @@ renderer.domElement.addEventListener('pointerup', e => {
 });
 
 // ---------- Pose ----------
+// Las manos que se esconden salen del costado según se levantan, pasándose un poco de tamaño: un pequeño rebote
+function asomar(alzado) {
+  const t = THREE.MathUtils.clamp(alzado - .4, 0, 1) - 1;
+  return 1 + 2.7 * t ** 3 + 1.7 * t ** 2;
+}
 function girarBrazo(g, lado, alzado, paso) {
-  const { tope, adelante, fuera } = TELAS[modo]?.brazos ?? SIN_TOPE, alto = THREE.MathUtils.smoothstep(alzado, .8, 1.8);
-  g.position.x = lado * (silueta().rad + HOMBRO + fuera * alto);
+  const { tope, adelante, fuera, sube, escondidos } = TELAS[modo]?.brazos ?? SIN_TOPE, alto = THREE.MathUtils.smoothstep(alzado, .8, 1.8);
+  g.position.x = lado * (silueta().rad + HOMBRO + fuera * alto); g.position.y = ALTO_HOMBRO + sube * alto;
+  const sale = escondidos ? asomar(alzado) : 1;
+  g.visible = sale > .01; g.scale.setScalar(Math.max(sale, .01));
   g.rotation.set(paso + .22 + adelante * alto, 0, lado * Math.min(.3 + alzado, tope));
 }
 // Coloca el cuerpo según el estado; resp y vaiven son la respiración y el balanceo de este momento
@@ -1126,10 +1136,10 @@ renderer.setAnimationLoop(animar);
 
 window.medi = { decirFrase, decirTexto, habla, hacer, expresion, aplicarModo, exportarBlender, bases, E, C, camara, controles, escena, renderer, contraluz, sol, relleno, rebote };
 
-// Se abre con la cápsula. El personaje no se ve hasta que está lista, para que no asome antes otro aspecto
+// Se abre con el esmalte. El personaje no se ve hasta que está lista, para que no asome antes otro aspecto
 async function empezar() {
   raiz.visible = false;
-  try { await aplicarModo('capsula'); } catch (e) {
+  try { await aplicarModo('esmalte'); } catch (e) {
     console.warn(e);
     document.querySelector('#materiales [data-clave=suave]').click();
   }

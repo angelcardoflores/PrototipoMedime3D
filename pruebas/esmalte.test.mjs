@@ -92,3 +92,45 @@ test('los pies son crema, del mismo tono que la barriga', async () => {
     assert.ok(Math.abs(luz(r[n]) - luz(r.barriga)) < 30, `${n} ${luz(r[n])}, barriga ${luz(r.barriga)}`);
   }
 });
+
+// Deja los brazos a una altura aunque haya un gesto en marcha
+const manos = `const uno = n => { let r; medi.escena.traverse(o => { if (o.name === n) { let v = true; for (let p = o; p; p = p.parent) v &&= p.visible; if (v) r = o; } }); return r; };
+  const espera = ms => new Promise(ok => setTimeout(ok, ms)), claves = ['brazoDe', 'brazoIz', 'brazoDeX', 'brazoIzX'];
+  const fijar = async v => { for (const b of claves) Object.defineProperty(medi.E, b, { configurable: true, enumerable: true, get: () => v[b] ?? 0, set() {} }); await espera(1500); medi.escena.updateMatrixWorld(true); };
+  const soltar = () => { for (const b of claves) Object.defineProperty(medi.E, b, { configurable: true, enumerable: true, writable: true, value: 0 }); };
+  const seVen = () => ['Brazo_L', 'Brazo_R'].map(n => !!uno(n));`;
+
+test('en vez de brazos tiene manoplas con pulgar, una reflejo de la otra', () => {
+  const p = puntos('Brazo_L'), q = puntos('Brazo_R'), lado = i => maximo(p.map(v => v[i])) - minimo(p.map(v => v[i]));
+  for (const i of [0, 1, 2]) assert.ok(lado(i) > .1 && lado(i) < .34, `eje ${i}: ${lado(i)}`);
+  assert.ok(minimo(p.map(v => Math.hypot(...v))) > .1, 'separada del hombro');
+  assert.ok(Math.abs(maximo(p.map(v => v[0])) + minimo(q.map(v => v[0]))) < 1e-3, 'reflejo');
+  // El pulgar: la silueta tiene un entrante, así que ocupa bastante menos que su contorno tensado
+  const s = p.map(([x, y]) => [x, y]).sort((a, b) => a[0] - b[0] || a[1] - b[1]), giro = (o, a, b) => (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]);
+  const media = l => { const h = []; for (const c of l) { while (h.length > 1 && giro(h.at(-2), h.at(-1), c) <= 0) h.pop(); h.push(c); } return h; };
+  const borde = [...media(s).slice(0, -1), ...media([...s].reverse()).slice(0, -1)];
+  const hueco = maximo(borde.map((a, i) => { const b = borde[(i + 1) % borde.length]; return Math.hypot(a[0] - b[0], a[1] - b[1]); }));
+  assert.ok(hueco > .05, `sin pulgar: ${hueco}`);
+});
+
+test('las manos solo salen cuando el gesto las levanta', async () => {
+  const r = await pagina.evaluar(`${manos} await medi.aplicarModo('esmalte');
+    await fijar({}); const reposo = seVen(); await fijar({ brazoDeX: .55, brazoIzX: -.55 }); const andando = seVen(); await fijar({ brazoDe: .3, brazoIz: .3 }); const encogida = seVen();
+    await fijar({ brazoDe: 2.1 }); const saludo = seVen(); await fijar({ brazoDe: 1.6, brazoIz: 1.6 }); const salto = seVen();
+    await fijar({}); await medi.aplicarModo('capsula'); await espera(800); const capsula = seVen(); soltar(); return { reposo, andando, encogida, saludo, salto, capsula };`);
+  assert.deepEqual(r, { reposo: [false, false], andando: [false, false], encogida: [false, false], saludo: [true, false], salto: [true, true], capsula: [true, true] });
+});
+
+test('la mano levantada queda fuera del cuerpo, cerca de él', async () => {
+  const r = await pagina.evaluar(`${manos} await medi.aplicarModo('esmalte'); const r = [];
+    for (const alto of [1.5, 1.85, 2.3]) { await fijar({ brazoDe: alto }); const b = uno('Brazo_L'), cuerpo = uno('Esmalte_cuerpo'), p = b.geometry.attributes.position, v = b.position.clone(); let d = 9;
+      for (let i = 0; i < p.count; i++) { v.fromBufferAttribute(p, i); b.localToWorld(v); cuerpo.worldToLocal(v); d = Math.min(d, Math.hypot(v.x, v.z / ${PZ}, Math.max(0, Math.abs(v.y) - ${MED})) - ${RAD}); } r.push(d); }
+    soltar(); return r;`);
+  for (const d of r) assert.ok(d > .01 && d < .16, `a ${r}`);
+});
+
+test('al saludar la mano sale y se vuelve a esconder', async () => {
+  const r = await pagina.evaluar(`${manos} await medi.aplicarModo('esmalte'); medi.hacer('guino'); await espera(4000); const antes = seVen()[0]; medi.hacer('saludar');
+    const hasta = async v => { for (let i = 0; i < 300 && seVen()[0] !== v; i++) await espera(100); return seVen()[0]; }; return [antes, await hasta(true), await hasta(false)];`);
+  assert.deepEqual(r, [false, true, false]);
+});

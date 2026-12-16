@@ -1,4 +1,4 @@
-// Los aspectos que se pueden elegir y cómo conviven las piezas hechas en Blender con las de la página
+// Los aspectos que hay y cómo conviven las piezas hechas en Blender con las de la página
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { abrirPagina } from './navegador.mjs';
@@ -8,9 +8,9 @@ before(async () => { pagina = await abrirPagina(); });
 after(() => pagina?.cerrar());
 const visibles = `const visibles = n => { let v = 0; medi.escena.traverse(o => { if (o.name === n) { let x = true; for (let p = o; p; p = p.parent) x &&= p.visible; if (x) v++; } }); return v; };`;
 
-test('se puede elegir entre cápsula, esmalte, cristal y fieltro, 3D mate y pelito', async () => {
+test('siguen estando, aunque ocultos: esmalte, cápsula, cristal y fieltro, 3D mate y pelito', async () => {
   const r = await pagina.evaluar(`return [...document.querySelectorAll('#materiales button')].map(b => b.textContent);`);
-  assert.deepEqual(r, ['Cápsula', 'Esmalte', 'Cristal y fieltro', '3D mate', 'Pelito']);
+  assert.deepEqual(r, ['Esmalte', 'Cápsula', 'Cristal y fieltro', '3D mate', 'Pelito']);
 });
 
 test('si se elige otro aspecto mientras carga, gana el último', async () => {
