@@ -1,6 +1,6 @@
 """El personaje con pelito: pelo corto de peluche, peinado hacia abajo y casi rapado en la cara y alrededor de la M.
 
-Parte del mismo blender/medime-pastilla.glb que terciopelo.py y deja medime-pelito.glb, pelito.js y blender/medime-pelito.blend.
+Parte del mismo blender/medime-pastilla.glb que los demás y deja medime-pelito.glb, pelito.js y blender/medime-pelito.blend.
 El pelo son CAPAS copias de la superficie, cada una más fuera: la textura guarda lo alto que es cada pelo, y cada capa solo dibuja los que llegan
 hasta ella, así que cada pelo se afina hacia la punta.
 
@@ -14,7 +14,7 @@ import bpy
 import numpy as np
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import terciopelo as t  # noqa: E402
+import comun as t  # noqa: E402
 
 CAPAS = 18
 UMBRAL = .06                        # alfa a partir del cual se dibuja un pelo

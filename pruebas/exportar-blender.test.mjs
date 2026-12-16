@@ -92,7 +92,7 @@ test('los colores van en materiales con nombre: el cuerpo, azul arriba y crema a
 });
 
 test('sale siempre en la misma pose neutra, aunque esté a mitad de un gesto, y no estropea lo que se ve', async () => {
-  await pagina.evaluar(`medi.hacer('saltar'); medi.expresion('risa'); medi.aplicarModo('piel'); await new Promise(ok => setTimeout(ok, 900));`);
+  await pagina.evaluar(`medi.hacer('saltar'); medi.expresion('risa'); medi.aplicarModo('capsula'); await new Promise(ok => setTimeout(ok, 900));`);
   const otro = await exportar();
   const { materiales, piezas, gesto } = await pagina.evaluar(`
     const estado = () => JSON.stringify({ ...medi.C, ...medi.E, _gsap: 0 }), antes = estado();

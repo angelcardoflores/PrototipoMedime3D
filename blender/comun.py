@@ -1,9 +1,7 @@
-"""Convierte el personaje exportado desde pastilla.html en un muñeco de terciopelo ligero para la web.
+"""Lo que comparten los scripts que visten al personaje: color, texturas, mallas, horneado, estudio y exportación.
 
-Entra blender/medime-pastilla.glb (el botón «Exportar a Blender») y salen blender/medime-terciopelo.blend,
-medime-terciopelo.glb y terciopelo.js (el mismo GLB en base64, para que la página funcione abierta como archivo).
-
-  /Applications/Blender.app/Contents/MacOS/Blender --background --factory-startup --python-exit-code 1 --python blender/terciopelo.py
+No se ejecuta solo: lo usan capsula.py y pelito.py. Parten de blender/medime-pastilla.glb (el botón «Exportar a Blender») y dejan
+medime-<nombre>.glb y <nombre>.js (el mismo GLB en base64, para que la página funcione abierta como archivo).
 """
 import base64
 import math
@@ -16,11 +14,10 @@ from mathutils import Vector
 
 AQUI = os.path.dirname(os.path.abspath(__file__))
 WEB = os.path.dirname(AQUI)
-TMP = tempfile.mkdtemp(prefix="terciopelo-")
-AZUL, CREMA, AZUL_M, HILO = "#8cbdfc", "#fdfaf3", "#2f6fe0", "#e9eefb"
+TMP = tempfile.mkdtemp(prefix="medime-")
+AZUL, CREMA, AZUL_M = "#8cbdfc", "#fdfaf3", "#2f6fe0"
 RAD, MED, PZ = .62, .28, .9        # las medidas del cuerpo en pastilla.html
 TROZO = .42                        # cuánto mide en el muñeco un cuadro de la textura de fibra
-CAPAS, PELO = 5, .011              # capas de pelusa y lo que sobresale la última
 AZAR = np.random.default_rng(7)
 
 
@@ -69,33 +66,6 @@ def relieve_a_normal(h, fuerza):
     dy = (np.roll(h, -1, 0) - np.roll(h, 1, 0)) * fuerza
     n = np.dstack([-dx, -dy, np.ones_like(h)])
     return n / np.linalg.norm(n, axis=2, keepdims=True) * .5 + .5
-
-
-def relieve_de_fibra(n=512, fibras=26000):
-    """Pelos cortos peinados más o menos hacia el mismo lado, agrupados en mechones."""
-    h = np.zeros((n, n))
-    x, y = AZAR.random(fibras) * n, AZAR.random(fibras) * n
-    giro = math.pi / 2 + AZAR.normal(0, .55, fibras)
-    alto = AZAR.uniform(.4, 1, fibras)
-    for t in np.linspace(0, 1, 14):
-        xi, yi = (x + np.cos(giro) * 11 * t).astype(int) % n, (y + np.sin(giro) * 11 * t).astype(int) % n
-        np.maximum.at(h, (yi, xi), alto * (.35 + .65 * t))
-    mechones = normalizar(desenfocar(AZAR.normal(size=(n, n)), 7)) * .5 + normalizar(desenfocar(AZAR.normal(size=(n, n)), 3.2)) * .5
-    return normalizar(desenfocar(h, .8)) * .55 + mechones * .6
-
-
-def puntas_de_pelusa(n=512, pelos=15000):
-    """Transparencia de las capas de pelusa: la punta de cada pelo vista desde arriba."""
-    a = np.zeros((n, n))
-    np.maximum.at(a, (AZAR.integers(0, n, pelos), AZAR.integers(0, n, pelos)), AZAR.uniform(.5, 1, pelos))
-    a = desenfocar(a, 1.15)
-    return np.clip(a / np.percentile(a, 97), 0, 1)
-
-
-def relieve_de_cordon(n=128):
-    y, x = np.mgrid[0:n, 0:n] / n
-    vueltas = (x + y) % 1
-    return np.sqrt(np.clip(1 - (2 * vueltas - 1) ** 2, 0, 1)) * 9 + np.sin(2 * math.pi * (4 * x - 5 * y)) * .35
 
 
 def relieve_de_bordado(n=256, hilos=16):
@@ -167,34 +137,6 @@ def malla_de_rejilla(nombre, p, v, material_de=lambda fila: 0):
     return me
 
 
-def malla_de_pelusa(nombre, p, v, color_de):
-    """Varias copias de la superficie, cada una un poco más fuera y más transparente, en una sola malla de dentro afuera.
-    Las puntas son más claras: de lado se ven más puntas que tela, y de ahí sale el borde luminoso del terciopelo."""
-    base = malla_de_rejilla(nombre, p, v)
-    n = len(base.vertices)
-    co, no = np.empty(n * 3), np.empty(n * 3)
-    base.vertices.foreach_get("co", co)
-    base.vertices.foreach_get("normal", no)
-    co, no = co.reshape(-1, 3), no.reshape(-1, 3)
-    caras = np.array([c.vertices[:] for c in base.polygons])
-    uv = np.empty(len(base.loops) * 2)
-    base.uv_layers["Fibra"].data.foreach_get("uv", uv)
-    tinte = np.array([color_de(z) for z in co[:, 2]])
-
-    t = np.arange(1, CAPAS + 1) / CAPAS
-    caida = np.array([0, 0, -.35])                    # el pelo cae un poco hacia abajo
-    puntos = np.concatenate([co + (no + caida * k) * PELO * k for k in t])
-    me = bpy.data.meshes.new(nombre)
-    me.from_pydata(puntos.tolist(), [], np.concatenate([caras + n * k for k in range(CAPAS)]).tolist())
-    me.polygons.foreach_set("use_smooth", np.ones(len(me.polygons), bool))
-    me.uv_layers.new(name="Fibra").data.foreach_set("uv", np.tile(uv, CAPAS).astype(np.float32))
-    rgba = np.concatenate([np.column_stack([tinte * (.8 - .1 * k) + .34 * k, np.full(n, .62 * (1 - k) ** 1.1 + .1)]) for k in t])
-    me.color_attributes.new("Color", "FLOAT_COLOR", "POINT").data.foreach_set("color", np.clip(rgba, 0, 1).astype(np.float32).ravel())
-    me.update()
-    bpy.data.meshes.remove(base)
-    return me
-
-
 # ---------- Materiales ----------
 def material(nombre):
     m = bpy.data.materials.new(nombre)
@@ -216,18 +158,6 @@ def poner_relieve(nt, bsdf, imagen, uv, fuerza):
     nt.links.new(n.outputs["Normal"], bsdf.inputs["Normal"])
 
 
-def terciopelo(nombre, color, fibra, brillo):
-    m, nt, b = material(nombre)
-    b.inputs["Roughness"].default_value = .95
-    b.inputs["Specular IOR Level"].default_value = .2
-    b.inputs["Sheen Weight"].default_value = 1
-    b.inputs["Sheen Roughness"].default_value = .42
-    b.inputs["Sheen Tint"].default_value = (*brillo, 1)
-    nt.links.new(textura(nt, color, "UVMap").outputs["Color"], b.inputs["Base Color"])
-    poner_relieve(nt, b, fibra, "Fibra", .5)
-    return m
-
-
 def hilo(nombre, color, relieve, fuerza):
     m, nt, b = material(nombre)
     b.inputs["Base Color"].default_value = (*hexa(color), 1)
@@ -236,20 +166,6 @@ def hilo(nombre, color, relieve, fuerza):
     b.inputs["Sheen Roughness"].default_value = .4
     b.inputs["Sheen Tint"].default_value = (*hexa(color) * .25, 1)
     poner_relieve(nt, b, relieve, "UVMap", fuerza)
-    return m
-
-
-def material_de_pelusa(puntas):
-    m, nt, b = material("Pelusa")
-    b.inputs["Roughness"].default_value = 1
-    b.inputs["Specular IOR Level"].default_value = 0
-    color, t, por = nt.nodes.new("ShaderNodeVertexColor"), textura(nt, puntas, "Fibra"), nt.nodes.new("ShaderNodeMath")
-    color.layer_name, por.operation = "Color", "MULTIPLY"
-    nt.links.new(color.outputs["Color"], b.inputs["Base Color"])
-    nt.links.new(t.outputs["Alpha"], por.inputs[0])
-    nt.links.new(color.outputs["Alpha"], por.inputs[1])
-    nt.links.new(por.outputs[0], b.inputs["Alpha"])
-    m.surface_render_method = "BLENDED"
     return m
 
 
@@ -285,26 +201,6 @@ def hornear(obj, tam, tipo, vecinos=(), nudos=None):
     for o in bpy.data.objects:
         o.hide_render = False
     return a.reshape(tam, tam, 4)[..., 0]
-
-
-def manchas(nt):
-    """Zonas donde el pelo está peinado hacia otro lado y se ve más claro o más oscuro."""
-    donde, ruido, luz = (nt.nodes.new(t) for t in ("ShaderNodeTexCoord", "ShaderNodeTexNoise", "ShaderNodeEmission"))
-    ruido.inputs["Scale"].default_value = 4.2
-    ruido.inputs["Detail"].default_value = 3
-    ruido.inputs["Distortion"].default_value = 1.1
-    nt.links.new(donde.outputs["Object"], ruido.inputs["Vector"])
-    nt.links.new(ruido.outputs["Fac"], luz.inputs["Color"])
-    nt.links.new(luz.outputs["Emission"], nt.nodes["Material Output"].inputs["Surface"])
-
-
-def color_de_tela(nombre, obj, tam, color, vecinos=()):
-    """Color con las zonas peinadas y las sombras de contacto, que tiñen hacia un tono más intenso en vez de agrisar."""
-    sombra = np.clip(hornear(obj, tam, "AO", vecinos), 0, 1)[..., None]
-    peinado = np.clip((hornear(obj, tam, "EMIT", (), manchas)[..., None] - .5) * 3, -1, 1)
-    color = color ** 1.12 * .93                       # de frente, el terciopelo es más oscuro e intenso que su color
-    hondo = color ** 1.7 * .5
-    return guardar_imagen(nombre, a_srgb((hondo + (color - hondo) * sombra ** .9) * (1 + .13 * peinado)))
 
 
 # ---------- Montaje ----------
@@ -355,50 +251,6 @@ def preparar_escena():
     return bpy.data.objects
 
 
-def construir(o):
-    azul, crema = hexa(AZUL), hexa(CREMA)
-    fibra = guardar_imagen("fibra", relieve_a_normal(relieve_de_fibra(), .42), datos=True)
-    cordon = guardar_imagen("cordon", relieve_a_normal(relieve_de_cordon(), .22), datos=True)
-    bordado = guardar_imagen("bordado", relieve_a_normal(relieve_de_bordado(), .3), datos=True)
-    puntas = puntas_de_pelusa()
-    pelusa = material_de_pelusa(guardar_imagen("pelusa", np.dstack([np.ones((*puntas.shape, 3)), puntas])))
-
-    p, v = rejilla_del_cuerpo(168, 16, 24)
-    mitad = int(np.argmin(np.abs(v - .5)))
-    poner_malla(o["Cuerpo"], malla_de_rejilla("Cuerpo", p, v, lambda fila: int(fila < mitad)))
-    for nombre in ("Brazo", "Pierna"):
-        p, v = rejilla_torneada(o[nombre + "_L"], 40, 32)
-        fina, vf = rejilla_torneada(o[nombre + "_L"], 22, 32)
-        tinte = azul if nombre == "Brazo" else crema
-        me, pel = malla_de_rejilla(nombre, p, v), malla_de_pelusa("Pelusa_" + nombre, fina, vf, lambda z, c=tinte: c)
-        pel.materials.append(pelusa)
-        for lado in "LR":
-            o[f"{nombre}_{lado}"].data = me
-            capa = bpy.data.objects.new(f"Pelusa_{nombre}_{lado}", pel)
-            capa.parent = o[f"{nombre}_{lado}"]
-            bpy.context.scene.collection.objects.link(capa)
-    for capa in [x for x in o if x.name.startswith("Pelusa")]:
-        capa.hide_render = True
-    aligerar(o["Emblema_M"], .22)
-    separar(o["Emblema_M"], .008)
-    repetir_textura(o["Emblema_M"], (3, 2))
-    repetir_textura(o["Costura"], (110, 2))
-
-    # La mitad de abajo del cuerpo es crema: el color se elige por la fila de la imagen, y el salto queda debajo del cordón
-    filas = (np.arange(1024) + .5)[:, None, None] / 1024
-    color_cuerpo = color_de_tela("cuerpo", o["Cuerpo"], 1024, np.where(filas > .5, azul, crema), ("Costura", "Pierna_L", "Pierna_R", "Emblema_M"))
-    brillo_azul, brillo_crema = hexa("#b9d6ff"), hexa("#fff3df") * .55
-    o["Cuerpo"].data.materials.append(terciopelo("Terciopelo_azul", color_cuerpo, fibra, brillo_azul))
-    o["Cuerpo"].data.materials.append(terciopelo("Terciopelo_crema", color_cuerpo, fibra, brillo_crema))
-    o["Brazo_L"].data.materials.append(terciopelo("Terciopelo_brazo", color_de_tela("brazo", o["Brazo_L"], 512, azul), fibra, brillo_azul))
-    o["Pierna_L"].data.materials.append(terciopelo("Terciopelo_pierna", color_de_tela("pierna", o["Pierna_L"], 512, crema, ("Cuerpo",)), fibra, brillo_crema))
-    o["Costura"].data.materials[0] = hilo("Cordon", HILO, cordon, 1)
-    o["Emblema_M"].data.materials[0] = hilo("Bordado", AZUL_M, bordado, .9)
-
-    p, v = rejilla_del_cuerpo(84, 12, 12)
-    colgar_pelusa(o["Cuerpo"], malla_de_pelusa("Pelusa_Cuerpo", p, v, lambda z: azul if z > 0 else crema), pelusa)
-
-
 def montar_estudio():
     """Luces, fondo y cámara para abrir el .blend y renderizar. No van en el GLB."""
     e = bpy.context.scene
@@ -436,8 +288,3 @@ def exportar(extras, nombre, variable):
     print("GLB:", os.path.getsize(destino) // 1024, "KB")
     bpy.context.preferences.filepaths.save_version = 0
     bpy.ops.wm.save_as_mainfile(filepath=os.path.join(AQUI, f"medime-{nombre}.blend"), compress=True)
-
-
-if __name__ == "__main__":
-    construir(preparar_escena())
-    exportar(montar_estudio(), "terciopelo", "TERCIOPELO")

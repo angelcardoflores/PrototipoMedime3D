@@ -53,7 +53,6 @@
 <script type="module">
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
-import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { SVGLoader } from 'three/addons/loaders/SVGLoader.js';
 import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 import { TessellateModifier } from 'three/addons/modifiers/TessellateModifier.js';
@@ -83,9 +82,6 @@ controles.maxPolarAngle = Math.PI * .54;
 controles.autoRotateSpeed = 1.6;
 
 const pmrem = new THREE.PMREMGenerator(renderer);
-escena.environment = pmrem.fromScene(new RoomEnvironment(), .04).texture;
-escena.environmentIntensity = .8;
-const envSala = escena.environment;
 // Estudio de fotografía: fondo gris claro y tres ventanas de luz, para que los brillos sean limpios
 const envEstudio = (() => {
   const e = new THREE.Scene();
@@ -140,36 +136,10 @@ function ajustar() {
 ajustar();
 addEventListener('resize', ajustar);
 
-// Terciopelo: tela de pelo muy corto; de frente se ve más oscura y en los bordes brilla con su propio color
-const normalTela = (() => {
-  const n = 128;
-  let v = Float32Array.from({ length: n * n }, () => Math.random());
-  for (let pasada = 0; pasada < 1; pasada++) {
-    const w = new Float32Array(n * n);
-    for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) {
-      let suma = 0;
-      for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) suma += v[((y + dy + n) % n) * n + (x + dx + n) % n];
-      w[y * n + x] = suma / 9;
-    }
-    v = w;
-  }
-  const alt = (x, y) => v[((y + n) % n) * n + (x + n) % n], d = new Uint8Array(n * n * 4), nv = new THREE.Vector3();
-  for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) {
-    nv.set((alt(x - 1, y) - alt(x + 1, y)) * 6, (alt(x, y - 1) - alt(x, y + 1)) * 6, 1).normalize();
-    const i = (y * n + x) * 4;
-    d[i] = (nv.x * .5 + .5) * 255; d[i + 1] = (nv.y * .5 + .5) * 255; d[i + 2] = (nv.z * .5 + .5) * 255; d[i + 3] = 255;
-  }
-  const t = new THREE.DataTexture(d, n, n);
-  t.wrapS = t.wrapT = THREE.RepeatWrapping; t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter;
-  t.generateMipmaps = true; t.repeat.set(64, 64); t.needsUpdate = true; return t;
-})();
-const MATERIALES = {
-  terciopelo: new THREE.MeshPhysicalMaterial({ vertexColors: true, roughness: .9, sheen: 1, sheenRoughness: .6, sheenColor: '#ffffff', normalMap: normalTela, normalScale: new THREE.Vector2(.25, .25) }),
-  // 3D sin texturas y sin reflejos: volumen y luz suaves, como un muñeco de vinilo mate
-  suave: new THREE.MeshPhysicalMaterial({ vertexColors: true, roughness: .62 }),
-};
+// 3D sin texturas y sin reflejos: volumen y luz suaves, como un muñeco de vinilo mate
+const vinilo = new THREE.MeshPhysicalMaterial({ vertexColors: true, roughness: .62 });
 // 3D mate: como un vinilo blando, la luz entra un poco: las sombras salen más saturadas y hay un halo claro justo antes del borde
-MATERIALES.suave.onBeforeCompile = sh => {
+vinilo.onBeforeCompile = sh => {
   sh.fragmentShader = sh.fragmentShader.replace('#include <opaque_fragment>', `
     float canto = 1.0 - abs(dot(normal, normalize(vViewPosition)));
     float luz = dot(outgoingLight, vec3(.299, .587, .114)) / max(dot(diffuseColor.rgb, vec3(.299, .587, .114)), .001);
@@ -179,103 +149,7 @@ MATERIALES.suave.onBeforeCompile = sh => {
     outgoingLight *= mix(1.0, .78, smoothstep(.62, 1.0, canto));
     #include <opaque_fragment>`);
 };
-MATERIALES.suave.customProgramCacheKey = () => 'vinilo';
-MATERIALES.terciopelo.onBeforeCompile = sh => {
-  sh.fragmentShader = sh.fragmentShader
-    .replace('#include <color_fragment>', `#include <color_fragment>
-      vec3 colorTela = diffuseColor.rgb;
-      float deFrente = abs(dot(normalize(vNormal), normalize(vViewPosition)));
-      diffuseColor.rgb *= mix(1.0, .82, pow(deFrente, 1.4));`)
-    .replace('#include <lights_physical_fragment>', `#include <lights_physical_fragment>
-      material.sheenColor *= mix(colorTela, vec3(1.0), .6);`)
-    .replace('#include <opaque_fragment>', `
-      // En la sombra la tela conserva su tono: el brillo de pelusa no la agrisa
-      float luzTela = dot(outgoingLight, vec3(.299, .587, .114)) / max(dot(colorTela, vec3(.299, .587, .114)), .001);
-      outgoingLight = mix(outgoingLight, colorTela * luzTela, (1.0 - smoothstep(.4, 1.05, luzTela)) * .8);
-      // Halo aterciopelado: claro hacia el borde y una línea más oscura en la silueta misma
-      float cantoTela = 1.0 - abs(dot(normal, normalize(vViewPosition)));
-      outgoingLight += colorTela * pow(cantoTela, 1.4) * .55 * (1.0 - smoothstep(.9, 1.0, cantoTela));
-      outgoingLight *= mix(1.0, .86, smoothstep(.95, 1.0, cantoTela));
-      #include <opaque_fragment>`);
-};
-MATERIALES.terciopelo.customProgramCacheKey = () => 'tela';
-// Piel: como la de un personaje de animación. La luz entra un poco en la piel: la zona entre la luz y la sombra es ancha
-// y toma un tono más intenso del propio color (el azul más azul, el crema hacia melocotón) en vez de agrisarse.
-// El brillo es ancho y apagado, con un poco de pelusa en los bordes y un poro casi invisible que rompe los reflejos
-const poro = normalTela.clone(); poro.repeat.set(24, 24); poro.needsUpdate = true;
-// Sombras de contacto: cada punto de la piel se oscurece según lo cerca que tenga otra pieza (los brazos y las patas, el cuerpo,
-// los ojos, la costura). Se calculan con la geometría, sin ruido ni dientes en los bordes
-const CONTACTO = {
-  uCuerpoInv: { value: new THREE.Matrix4() },
-  uBrazoA: { value: [new THREE.Vector3(), new THREE.Vector3()] }, uBrazoB: { value: [new THREE.Vector3(), new THREE.Vector3()] },
-  uPiernaA: { value: [new THREE.Vector3(), new THREE.Vector3()] }, uPiernaB: { value: [new THREE.Vector3(), new THREE.Vector3()] },
-  uOjo: { value: [new THREE.Vector4(), new THREE.Vector4()] },
-};
-const PIEZA = { cuerpo: 0, brazo: 1, pierna: 2 };
-function crearPiel(pieza) {
-  const m = new THREE.MeshPhysicalMaterial({ vertexColors: true, roughness: .62, specularIntensity: .4, sheen: .3, sheenRoughness: .5, sheenColor: '#ffffff',
-    normalMap: poro, normalScale: new THREE.Vector2(.06, .06) });
-  m.onBeforeCompile = sh => {
-    Object.assign(sh.uniforms, CONTACTO);
-    const directa = 'reflectedLight.directDiffuse += irradiance * diffuseBRDF * ( 1.0 - F );';
-    const ambiente = 'vec3 diffuse = irradiance * BRDF_Lambert( material.diffuseContribution ) * ( 1.0 - singleScattering - multiScattering );';
-    const luces = THREE.ShaderChunk.lights_physical_pars_fragment;
-    if (!luces.includes(directa) || !luces.includes(ambiente)) console.warn('Piel: el sombreado de three.js ha cambiado');
-    sh.vertexShader = sh.vertexShader
-      .replace('#include <common>', '#include <common>\nvarying vec3 vMundo;')
-      .replace('#include <project_vertex>', '#include <project_vertex>\nvMundo = ( modelMatrix * vec4( transformed, 1.0 ) ).xyz;');
-    sh.fragmentShader = sh.fragmentShader
-      .replace('#include <common>', `#include <common>
-        #define PIEZA ${pieza}
-        varying vec3 vMundo;
-        uniform mat4 uCuerpoInv; uniform vec3 uBrazoA[2]; uniform vec3 uBrazoB[2]; uniform vec3 uPiernaA[2]; uniform vec3 uPiernaB[2]; uniform vec4 uOjo[2];
-        float aCapsula( vec3 p, vec3 a, vec3 b, float r ) {
-          vec3 pa = p - a, ba = b - a; float h = clamp( dot( pa, ba ) / dot( ba, ba ), 0.0, 1.0 );
-          return length( pa - ba * h ) - r;
-        }
-        // 1 lejos de la otra pieza; baja hasta 1 - fuerza al tocarla
-        float cerca( float d, float alcance, float fuerza ) { return 1.0 - fuerza * ( 1.0 - smoothstep( 0.0, alcance, max( d, 0.0 ) ) ); }
-        vec3 enElCuerpo( vec3 p ) { return ( uCuerpoInv * vec4( p, 1.0 ) ).xyz; }
-        float alCuerpo( vec3 p ) { vec3 q = enElCuerpo( p ); q.z /= ${PZ.toFixed(3)}; return aCapsula( q, vec3( 0.0, -${MED.toFixed(3)}, 0.0 ), vec3( 0.0, ${MED.toFixed(3)}, 0.0 ), ${RAD.toFixed(3)} ); }
-        float contacto() {
-          float ao = 1.0;
-          #if PIEZA == 0
-            for ( int i = 0; i < 2; i++ ) {
-              ao *= cerca( aCapsula( vMundo, uBrazoA[ i ], uBrazoB[ i ], .1 ), .16, .42 );
-              ao *= cerca( aCapsula( vMundo, uPiernaA[ i ], uPiernaB[ i ], .15 ), .12, .25 );
-              ao *= cerca( length( vMundo - uOjo[ i ].xyz ) - uOjo[ i ].w, .04, .3 * step( .01, uOjo[ i ].w ) );
-            }
-            ao *= cerca( abs( enElCuerpo( vMundo ).y ) - .012, .06, .3 );   // debajo y encima de la costura
-          #else
-            ao *= cerca( alCuerpo( vMundo ), PIEZA == 1 ? .14 : .1, .45 );
-          #endif
-          return ao;
-        }`)
-      .replace('#include <lights_physical_pars_fragment>', `
-        // Cuánto cambia cada canal del color en la sombra: más saturado, con la misma luminosidad
-        vec3 tonoSombra( vec3 c ) {
-          vec3 L = vec3( .2126, .7152, .0722 ), s = pow( max( c, vec3( 1e-4 ) ), vec3( 2.0 ) ) * vec3( 1.1, .95, 1.0 );
-          s *= .9 * dot( c, L ) / max( dot( s, L ), 1e-4 );
-          return clamp( s / max( c, vec3( 1e-3 ) ), 0.0, 1.5 );
-        }
-      ` + luces
-        .replace(directa, `
-          float nlPiel = dot( geometryNormal, directLight.direction );
-          float envolver = saturate( ( nlPiel + .5 ) / 1.5 );
-          vec3 tintePiel = mix( tonoSombra( material.diffuseColor ), vec3( 1.0 ), smoothstep( -.2, .65, nlPiel ) );
-          reflectedLight.directDiffuse += directLight.color * envolver * tintePiel * diffuseBRDF * ( 1.0 - F );`)
-        .replace(ambiente, ambiente + ' diffuse *= mix( vec3( 1.0 ), tonoSombra( material.diffuseColor ), .55 );'))
-      .replace('#include <opaque_fragment>', `
-        // La sombra de contacto también tiñe: oscurece hacia el tono saturado de la piel
-        float ao = contacto();
-        outgoingLight *= mix( mix( vec3( .5 ), tonoSombra( diffuseColor.rgb ) * .5, .45 ), vec3( 1.0 ), ao );
-        #include <opaque_fragment>`);
-  };
-  m.customProgramCacheKey = () => 'piel' + pieza;
-  return m;
-}
-const PIELES = [crearPiel(PIEZA.cuerpo), crearPiel(PIEZA.brazo), crearPiel(PIEZA.pierna)];
-MATERIALES.piel = PIELES[0];
+vinilo.customProgramCacheKey = () => 'vinilo';
 const bases = [];
 function parte(geo, colorDe, padre) {
   const pos = geo.attributes.position, col = new Float32Array(pos.count * 3), c = new THREE.Color();
@@ -283,8 +157,7 @@ function parte(geo, colorDe, padre) {
   const color = new THREE.BufferAttribute(col, 3);
   geo.setAttribute('color', color);
   const grupo = new THREE.Group(); padre.add(grupo);
-  const base = new THREE.Mesh(geo, MATERIALES.suave); grupo.add(base); bases.push(base);
-  base.userData.pieza = padre.userData.pieza ?? PIEZA.cuerpo;
+  const base = new THREE.Mesh(geo, vinilo); grupo.add(base); bases.push(base);
   base.castShadow = base.receiveShadow = true;
   return grupo;
 }
@@ -341,7 +214,7 @@ const geoBrazo = tornear([[.0001, -.54], [.035, -.535], [.065, -.52], [.088, -.4
 // Los hombros salen por debajo de la costura, para que no la atraviesen
 const brazos = [-1, 1].map(lado => {
   const g = new THREE.Group(); g.position.set(lado * (RAD - .03), -.1, 0); torso.add(g);
-  const forma = new THREE.Group(); forma.scale.set(1.12, .68, 1.12); forma.userData.pieza = PIEZA.brazo; g.add(forma);
+  const forma = new THREE.Group(); forma.scale.set(1.12, .68, 1.12); g.add(forma);
   parte(geoBrazo.clone(), (x, y, z, c) => c.copy(azul), forma); return g;
 });
 // Patas: salen de dentro del cuerpo (no se les ve el remate de arriba) y acaban en una planta algo más ancha y adelantada
@@ -354,7 +227,6 @@ const geoPierna = tornear([[.0001, -.58], [.09, -.578], [.15, -.566], [.19, -.54
 const piernas = [-1, 1].map(lado => {
   // Cortitas, casi juntas y con las puntas un poco hacia fuera
   const g = new THREE.Group(); g.position.set(lado * .2, ALTO_CADERA, 0); g.scale.set(.88, .76, .88); g.rotation.y = lado * .2; raiz.add(g);
-  g.userData.pieza = PIEZA.pierna;
   parte(geoPierna.clone(), (x, y, z, c) => c.copy(crema), g); return g;
 });
 
@@ -501,17 +373,12 @@ const sombra = (() => {
   m.rotation.x = -Math.PI / 2; escena.add(m); return m;
 })();
 
-// El mate, con luz de estudio, sombras y sin contraluz para que el borde no se funda con el fondo;
-// el terciopelo, con más contraste y contraluz para que brille el pelo del borde
-// La piel, con la luz de estudio, un contraluz suave para el borde y sus sombras de contacto en vez de sombras proyectadas
-// El terciopelo de Blender ya trae el brillo de pelusa y las sombras de contacto horneadas: no necesita las proyectadas, que sobre la pelusa salen con grano
+// El mate, con luz de estudio, sombras y sin contraluz para que el borde no se funda con el fondo.
+// El pelito ya trae las sombras de contacto horneadas: no necesita las proyectadas, que sobre el pelo salen con grano
+// La cápsula se ilumina solo con su entorno: son los reflejos los que le dan el brillo de gelatina
 const LUCES = {
   suave: { entorno: envEstudio, ambiente: .8, sol: 1.5, relleno: .55, contraluz: 0, rebote: false, sombras: true },
-  piel: { entorno: envEstudio, ambiente: .42, sol: 2, relleno: .22, contraluz: 1, rebote: true, sombras: false },
-  terciopelo: { entorno: envSala, ambiente: .5, sol: 1.8, relleno: .25, contraluz: 1.4, rebote: false, sombras: false },
-  afelpado: { entorno: envEstudio, ambiente: .62, sol: 2, relleno: .3, contraluz: 2, rebote: true, sombras: false },
   pelito: { entorno: envEstudio, ambiente: .62, sol: 2, relleno: .3, contraluz: 2, rebote: true, sombras: false },
-  cutis: { entorno: envEstudio, ambiente: .37, sol: 2.2, relleno: .12, contraluz: 1.2, rebote: true, sombras: false },
   capsula: { entorno: envCapsula, ambiente: 1.1, sol: 0, relleno: 0, contraluz: 0, rebote: false, sombras: false },
 };
 let modo = 'suave';
@@ -521,27 +388,21 @@ function iluminar(l) {
   contraluz.visible = l.contraluz > 0; contraluz.intensity = l.contraluz;
   rebote.visible = l.rebote;
 }
-function ponerMaterial(n) {
-  for (const b of bases) b.material = n === 'piel' ? PIELES[b.userData.pieza] : MATERIALES[n];
-}
 async function aplicarModo(n) {
   modo = n;
   if (TELAS[n]) await (TELAS[n].carga ??= cargarTela(TELAS[n]));
-  else ponerMaterial(n);
   if (modo !== n) return;   // mientras cargaba se ha elegido otro
   iluminar(LUCES[n]);
   mostrarPiezas();
 }
 
 // ---------- Telas hechas en Blender ----------
-// Los scripts de blender/ hacen las piezas de terciopelo, de pelito, de piel y de cápsula. Aquí se cuelgan al lado de las originales, y según el aspecto se ven
+// Los scripts de blender/ hacen las piezas de pelito y de cápsula. Aquí se cuelgan al lado de las originales, y según el aspecto se ven
 // unas u otras: la cara y los gestos siguen siendo los mismos. Van en un .js en base64 porque un archivo abierto sin servidor no puede leer un .glb
 const casillaEmblema = document.getElementById('emblema');
 // boca: cuánto se separa la boca del cuerpo, para que no la tape el pelo
 const TELAS = {
-  afelpado: { archivo: 'terciopelo.js', variable: 'TERCIOPELO', boca: -.004, piezas: [] },
   pelito: { archivo: 'pelito.js', variable: 'PELITO', boca: -.004, piezas: [] },
-  cutis: { archivo: 'piel.js', variable: 'PIEL', piezas: [] },
   capsula: { archivo: 'capsula.js', variable: 'CAPSULA', piezas: [] },
 };
 function leerScript(src) {
@@ -558,15 +419,6 @@ async function cargarTela(tela) {
   const piezas = Object.keys(sitios).map(n => scene.getObjectByName(n)).filter(Boolean);
   for (const p of piezas) colgarTela(p, sitios[p.name]);
   tela.piezas = piezas;
-}
-// La piel de Blender trae el color, el poro y el brillo; la luz que entra en la piel y las sombras de contacto las pone el sombreado de esta página
-function prepararPiel(m) {
-  const pieza = /^Piel_(\w+)$/.exec(m.material?.name)?.[1];
-  if (!pieza) return;
-  const { name, map, normalMap, roughnessMap } = m.material;
-  m.material = Object.assign(crearPiel(PIEZA[pieza]), { name, map, normalMap, roughnessMap, roughness: 1, vertexColors: false });
-  m.material.normalScale.setScalar(.45);
-  map.anisotropy = 8;   // en la coronilla la textura se junta en un punto: sin esto se mezclan el azul y el crema
 }
 function prepararPelo(m) {
   if (m.material?.name !== 'Pelusa') return;
@@ -589,7 +441,8 @@ function difuminarPelo(material) {
 function colgarTela(pieza, sitio) {
   // La cara la pone la página: del cuerpo de Blender solo se queda la tela
   for (const h of [...pieza.children]) if (/^(Ojo|Boca|Mejilla)/.test(h.name)) h.removeFromParent();
-  pieza.traverse(prepararPelo); pieza.traverse(prepararPiel);
+  pieza.traverse(prepararPelo);
+  pieza.visible = false;   // la enseña mostrarPiezas, si al acabar de cargar sigue siendo el aspecto elegido
   sitio.add(pieza);
   if (sitio !== torso) {   // el origen ya es la articulación, y la escala la trae aplicada
     pieza.position.set(0, 0, 0); pieza.quaternion.identity();
@@ -910,7 +763,7 @@ function moverBocaAlHablar(dt) {
 // ---------- Panel ----------
 const NOMBRES_EXPR = { neutral: 'Neutral', contenta: 'Contenta', risa: 'Risa', sorpresa: 'Sorpresa', triste: 'Triste', preocupada: 'Preocupada', picara: 'Pícara', sueno: 'Sueño', enamorada: 'Enamorada' };
 const NOMBRES_GESTOS = { entrada: 'Entrada (como el vídeo)', saludar: 'Saludar', saltar: 'Saltar', bailar: 'Bailar', celebrar: 'Celebrar', si: 'Decir sí', no: 'Decir no', caminar: 'Caminar', susto: 'Susto', dormirse: 'Dormirse', toma: '¡Toma hecha!' };
-const NOMBRES_MODO = { capsula: 'Cápsula', suave: '3D mate', piel: 'Piel', terciopelo: 'Terciopelo', afelpado: 'Terciopelo de Blender', pelito: 'Pelito', cutis: 'Piel de Blender' };
+const NOMBRES_MODO = { capsula: 'Cápsula', suave: '3D mate', pelito: 'Pelito' };
 function botones(id, nombres, alPulsar, marcar) {
   const caja = document.getElementById(id);
   for (const [clave, texto] of Object.entries(nombres)) {
@@ -973,28 +826,6 @@ renderer.domElement.addEventListener('pointerup', e => {
   if (rayo.intersectObjects(bases).length) hacer('guino');
 });
 
-// Dónde están ahora el cuerpo, los brazos (del hombro a la mano), las patas y los ojos, para las sombras de contacto de la piel
-const MANO = new THREE.Vector3(0, -.43 * .68 + .02, .12);
-function colocarContacto() {
-  torso.updateWorldMatrix(true, false);
-  CONTACTO.uCuerpoInv.value.copy(torso.matrixWorld).invert();
-  brazos.forEach((b, i) => {
-    b.updateWorldMatrix(true, false);
-    CONTACTO.uBrazoA.value[i].set(0, -.02, 0).applyMatrix4(b.matrixWorld);
-    CONTACTO.uBrazoB.value[i].copy(MANO).applyMatrix4(b.matrixWorld);
-  });
-  piernas.forEach((p, i) => {
-    p.updateWorldMatrix(true, false);
-    CONTACTO.uPiernaA.value[i].set(0, -.2, 0).applyMatrix4(p.matrixWorld);
-    CONTACTO.uPiernaB.value[i].set(0, -.46, .03).applyMatrix4(p.matrixWorld);
-  });
-  ojos.forEach((o, i) => {
-    o.g.updateWorldMatrix(true, false);
-    const v = CONTACTO.uOjo.value[i], c = new THREE.Vector3().setFromMatrixPosition(o.g.matrixWorld);
-    v.set(c.x, c.y, c.z, OJO_R * .9 * o.bola.scale.x);
-  });
-}
-
 // ---------- Pose ----------
 // Coloca el cuerpo según el estado; resp y vaiven son la respiración y el balanceo de este momento
 function colocarCuerpo(e, resp = 0, vaiven = 0) {
@@ -1033,7 +864,7 @@ function colocarCara(cara, mirada, voz, parpadeo, latido) {
 
 // ---------- Exportar a Blender ----------
 // El personaje en pose neutra, en un GLB: cada pieza es un objeto con nombre, con UV, sin escala y con el origen en su articulación.
-// Los acabados de piel, vinilo y terciopelo son shaders de esta página y no caben en el archivo: van solo los colores y el brillo
+// El acabado de vinilo es un shader de esta página y no cabe en el archivo: van solo los colores y el brillo
 const SIN_VOZ = { abre: 0, redonda: 0, activa: 0 };
 const SIN_MIRADA = new THREE.Vector2();
 // UV vistas de frente, para las piezas casi planas
@@ -1164,7 +995,6 @@ function animar(ms) {
   // Cara
   moverBocaAlHablar(dt);
   colocarCara(C, mira, habla, parp.v, Math.sin(t * 9));
-  if (modo === 'piel' || modo === 'cutis') colocarContacto();
 
   // Logo
   planoLogo.constant = logo.position.x - ANCHO_LOGO / 2 - .05 + (ANCHO_LOGO + .1) * logoEstado.v;
@@ -1184,7 +1014,7 @@ function animar(ms) {
 }
 renderer.setAnimationLoop(animar);
 
-window.medi = { decirFrase, decirTexto, habla, hacer, expresion, aplicarModo, exportarBlender, bases, contacto: CONTACTO, E, C, camara, controles, escena, renderer, contraluz, sol, relleno, rebote };
+window.medi = { decirFrase, decirTexto, habla, hacer, expresion, aplicarModo, exportarBlender, bases, E, C, camara, controles, escena, renderer, contraluz, sol, relleno, rebote };
 
 // Se abre con la cápsula. El personaje no se ve hasta que está lista, para que no asome antes otro aspecto
 async function empezar() {

@@ -41,10 +41,10 @@ test('el pelo es largo en el cuerpo y está casi rapado en la cara y alrededor d
   assert.ok(maximo(([x, y, z]) => z > 0 && Math.abs(x) < .06 && Math.abs(y + .4) < .04) < .016, 'M');
 });
 
-test('la página alterna entre terciopelo, pelito y los demás sin mezclar piezas', async () => {
+test('la página alterna entre cápsula, pelito y 3D mate sin mezclar piezas', async () => {
   const r = await pagina.evaluar(`
     const visibles = () => { let n = 0; medi.escena.traverse(o => { if (o.name === 'Cuerpo' && o.visible) n++; }); return [n, medi.bases[0].visible]; };
-    const r = []; for (const m of ['afelpado', 'pelito', 'suave', 'pelito']) { await medi.aplicarModo(m); r.push(visibles()); } return r;`);
+    const r = []; for (const m of ['capsula', 'pelito', 'suave', 'pelito']) { await medi.aplicarModo(m); r.push(visibles()); } return r;`);
   assert.deepEqual(r, [[1, false], [1, false], [0, true], [1, false]]);
 });
 

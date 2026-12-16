@@ -1,6 +1,6 @@
 """El personaje como una cápsula de medicamento: gelatina brillante, la tapa azul encajada por fuera del cuerpo crema y la M impresa.
 
-Parte del mismo blender/medime-pastilla.glb que terciopelo.py y deja medime-capsula.glb, capsula.js y blender/medime-capsula.blend.
+Parte del mismo blender/medime-pastilla.glb que los demás y deja medime-capsula.glb, capsula.js y blender/medime-capsula.blend.
 
   /Applications/Blender.app/Contents/MacOS/Blender --background --factory-startup --python-exit-code 1 --python blender/capsula.py
 """
@@ -12,7 +12,7 @@ import bpy
 import numpy as np
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import terciopelo as t  # noqa: E402
+import comun as t  # noqa: E402
 
 DENTRO = .596                # radio del cuerpo crema; la tapa tiene el de la pastilla (RAD), porque la cara va sobre ella
 BORDE = -.045                # altura a la que acaba la tapa
