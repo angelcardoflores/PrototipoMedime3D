@@ -32,6 +32,7 @@
 </head>
 <body>
 <div id="panel">
+  <h2>Fondo</h2><div class="botones" id="fondos"></div>
   <h2>Expresiones</h2><div class="botones" id="expresiones"></div>
   <h2>Gestos y movimientos</h2><div class="botones" id="gestos"></div>
   <h2>Hablar</h2><div class="botones" id="frases"></div>
@@ -116,21 +117,25 @@ function estudioDeReflejos(luces) {
 // Una ventana ancha arriba y una tira larga a un lado, el reflejo típico de una cápsula
 const envCapsula = estudioDeReflejos([[9, 5, 9, -6, 9.5, 7, .95], [1.7, 13, 6, 11, 2.5, 5, .95]]);
 // Luz difusa: focos que se apagan poco a poco, sin borde, para que el brillo no dibuje ninguna forma.
-// Cada uno: hacia dónde está, lo ancho que es y su brillo. fondo: cuánto alumbra lo demás; con menos, más volumen
-function estudioDifuso(focos, fondo) {
+// Cada uno: hacia dónde está, lo ancho que es y su brillo. fondo: cuánto alumbra lo demás; con menos, más volumen. tinte: de qué color es lo demás
+function estudioDifuso(focos, fondo, tinte = '#ffffff') {
   const e = new THREE.Scene(), cielo = new THREE.SphereGeometry(20, 96, 64), p = cielo.attributes.position, col = new Float32Array(p.count * 3);
-  const suelo = new THREE.Color('#ece3d7'), alto = new THREE.Color('#f3f0ec'), c = new THREE.Color(), v = new THREE.Vector3();
+  const suelo = new THREE.Color('#ece3d7'), alto = new THREE.Color('#f3f0ec'), c = new THREE.Color(), v = new THREE.Vector3(), ambiente = new THREE.Color(tinte).multiplyScalar(fondo), suma = new THREE.Color();
   const luces = focos.map(([x, y, z, ancho, brillo]) => ({ d: new THREE.Vector3(x, y, z).normalize(), ancho, brillo }));
   for (let i = 0; i < p.count; i++) {
     c.lerpColors(suelo, alto, THREE.MathUtils.smoothstep(p.getY(i), -14, 12)); v.fromBufferAttribute(p, i).normalize();
-    c.multiplyScalar(luces.reduce((s, l) => s + l.brillo * Math.exp((v.dot(l.d) - 1) / l.ancho ** 2), fondo)).toArray(col, i * 3);
+    const luz = luces.reduce((s, l) => s + l.brillo * Math.exp((v.dot(l.d) - 1) / l.ancho ** 2), 0);
+    c.multiply(suma.copy(ambiente).addScalar(luz)).toArray(col, i * 3);
   }
   cielo.setAttribute('color', new THREE.BufferAttribute(col, 3));
   e.add(new THREE.Mesh(cielo, new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.BackSide })));
   return pmrem.fromScene(e).texture;
 }
 // Para el esmalte: la principal arriba a la izquierda, un poco a la derecha y otro poco detrás, para la espalda
-const envEsmalte = estudioDifuso([[-9, 8, 5, .5, 9], [12, 2, 1, .35, 1.2], [3, 2, -13, .6, .8]], .38);
+const FOCOS_ESMALTE = [[-9, 8, 5, .5, 9], [12, 2, 1, .35, 1.2], [3, 2, -13, .6, .8]];
+const envEsmalte = estudioDifuso(FOCOS_ESMALTE, .38);
+// Sobre el fondo oscuro, la misma luz principal, pero lo de alrededor es azul noche
+const envEsmalteOscuro = estudioDifuso([FOCOS_ESMALTE[0], [12, 2, 1, .35, .5], [3, 2, -13, .6, .4]], .4, '#a3b4e6');
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFShadowMap;
 const sol = new THREE.DirectionalLight('#fff6ec', 1.5); sol.position.set(2.5, 5, 4); escena.add(sol, sol.target);
@@ -395,11 +400,43 @@ const logoEstado = { v: 1 };
 const sombra = (() => {
   const c = document.createElement('canvas'); c.width = c.height = 128;
   const g = c.getContext('2d'), gr = g.createRadialGradient(64, 64, 0, 64, 64, 64);
-  gr.addColorStop(0, 'rgba(40,40,70,.45)'); gr.addColorStop(1, 'rgba(40,40,70,0)');
+  gr.addColorStop(0, 'rgba(40,40,70,.9)'); gr.addColorStop(1, 'rgba(40,40,70,0)');
   g.fillStyle = gr; g.fillRect(0, 0, 128, 128);
   const m = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(c), transparent: true, depthWrite: false }));
   m.rotation.x = -Math.PI / 2; escena.add(m); return m;
 })();
+
+// Los fondos que se pueden elegir, con los colores que hacen que el logo, la sombra y la ayuda se vean sobre cada uno.
+// sombra: tiñe la mancha del suelo; en el oscuro tiene que ser negra, o aclararía. fuerza: lo marcada que es
+// halo y charco: la luz del personaje, que también llega a la pared y al suelo
+const FONDOS = {
+  claro: { color: FONDO, logo: AZUL_M, sombra: '#ffffff', ayuda: '#3a4a6b', fuerza: .5 },
+  oscuro: { color: '#0f1833', logo: '#ffffff', sombra: '#000000', ayuda: '#c3d0ee', fuerza: .95, halo: '#2c4180', charco: .3 },
+};
+// Pared con un halo de luz arriba a la izquierda que se apaga hacia las esquinas. El grano evita que se vean escalones en el degradado
+function paredIluminada(color, halo) {
+  const c = document.createElement('canvas'); c.width = 1024; c.height = 640;
+  const g = c.getContext('2d'), a = new THREE.Color(halo), b = new THREE.Color(color), m = new THREE.Color(), gr = g.createRadialGradient(350, 300, 0, 350, 300, 700);
+  for (let i = 0; i <= 12; i++) gr.addColorStop(i / 12, `#${m.lerpColors(b, a, (1 - THREE.MathUtils.smoothstep(i / 12, 0, 1)) ** 1.3).getHexString()}`);
+  g.fillStyle = gr; g.fillRect(0, 0, c.width, c.height);
+  const im = g.getImageData(0, 0, c.width, c.height);
+  for (let i = 0; i < im.data.length; i += 4) { const n = (Math.random() - .5) * 3; for (let k = 0; k < 3; k++) im.data[i + k] += n; }
+  g.putImageData(im, 0, 0);
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t;
+}
+// Charco de luz en el suelo, alrededor del personaje
+const charco = (() => {
+  const m = new THREE.Mesh(new THREE.PlaneGeometry(7, 4.6), new THREE.MeshBasicMaterial({ map: manchaRedonda(Array.from({ length: 21 }, (_, i) => [i / 20, (Math.cos(Math.PI * i / 20) + 1) / 2])), color: '#6f86c4', transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false }));
+  m.rotation.x = -Math.PI / 2; m.position.set(0, .001, 0); m.renderOrder = -1; m.visible = false; escena.add(m); return m;
+})();
+let fondo = 'claro';
+function ponerFondo(n) {
+  const f = FONDOS[n]; fondo = n;
+  escena.background = f.halo ? f.pared ??= paredIluminada(f.color, f.halo) : new THREE.Color(f.color);
+  charco.visible = !!f.charco; charco.material.opacity = f.charco ?? 0;
+  iluminar(LUCES[modo]); logo.material.color.set(f.logo); sombra.material.color.set(f.sombra);
+  document.body.style.background = f.color; document.getElementById('ayuda').style.color = f.ayuda;
+}
 
 // El mate, con luz de estudio, sombras y sin contraluz para que el borde no se funda con el fondo.
 // El pelito ya trae las sombras de contacto horneadas: no necesita las proyectadas, que sobre el pelo salen con grano
@@ -409,11 +446,11 @@ const LUCES = {
   pelito: { entorno: envEstudio, ambiente: .62, sol: 2, relleno: .3, contraluz: 2, rebote: true, sombras: false },
   capsula: { entorno: envCapsula, ambiente: 1.1, sol: 0, relleno: 0, contraluz: 0, rebote: false, sombras: false },
   fieltro: { entorno: envCapsula, ambiente: 1, sol: .7, relleno: .2, contraluz: 1, rebote: true, sombras: false },
-  esmalte: { entorno: envEsmalte, ambiente: .9, sol: 0, relleno: 0, contraluz: 0, rebote: false, sombras: false },
+  esmalte: { entorno: envEsmalte, enOscuro: envEsmalteOscuro, ambiente: .9, sol: 0, relleno: 0, contraluz: 0, rebote: false, sombras: false },
 };
 let modo = 'suave';
 function iluminar(l) {
-  escena.environment = l.entorno; escena.environmentIntensity = l.ambiente;
+  escena.environment = fondo === 'oscuro' && l.enOscuro || l.entorno; escena.environmentIntensity = l.ambiente;
   sol.castShadow = l.sombras; sol.intensity = l.sol; relleno.intensity = l.relleno;
   contraluz.visible = l.contraluz > 0; contraluz.intensity = l.contraluz;
   rebote.visible = l.rebote;
@@ -891,6 +928,7 @@ function botones(id, nombres, alPulsar, marcar) {
   }
   if (marcar) caja.querySelector('button').classList.add('activo');
 }
+botones('fondos', { claro: 'Claro', oscuro: 'Oscuro' }, ponerFondo, true);
 botones('expresiones', NOMBRES_EXPR, n => { exprBase = n; expresion(n); }, true);
 botones('gestos', NOMBRES_GESTOS, n => hacer(n), false);
 botones('frases', Object.fromEntries((window.VOCES ?? []).map((v, i) => [i, v.boton])), i => decirFrase(+i), false);
@@ -1114,7 +1152,7 @@ function animar(ms) {
   const s = 1 - Math.min(E.y / 2.5, .6);
   sombra.position.set(E.x, .002, 0);
   sombra.scale.set(2.1 * s, 1.5 * s, 1);
-  sombra.material.opacity = s;
+  sombra.material.opacity = s * FONDOS[fondo].fuerza;
 
   // Mirada
   let mx = C.miraX + sacada.x, my = C.miraY + sacada.y;

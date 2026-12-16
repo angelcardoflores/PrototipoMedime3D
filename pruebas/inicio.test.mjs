@@ -14,7 +14,7 @@ test('se abre con el esmalte, sin ofrecer otros aspectos ni descargarlos', async
     const r = await p.evaluar(`const ve = e => e.getClientRects().length > 0;
       return { botones: [...document.querySelectorAll('#materiales button')].filter(ve).length, titulos: [...document.querySelectorAll('#panel h2')].filter(ve).map(h => h.textContent),
         m: ve(document.getElementById('emblema')), otros: performance.getEntriesByType('resource').map(e => e.name.split('/').pop()).filter(n => /^(capsula|fieltro|pelito)\\.js/.test(n)) };`);
-    assert.deepEqual(r, { botones: 0, titulos: ['Expresiones', 'Gestos y movimientos', 'Hablar'], m: true, otros: [] });
+    assert.deepEqual(r, { botones: 0, titulos: ['Fondo', 'Expresiones', 'Gestos y movimientos', 'Hablar'], m: true, otros: [] });
   } finally { await p.cerrar(); }
 });
 
