@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Medimé · la pastilla de peluche · prototipo</title>
+<title>Medimé · la pastilla · prototipo</title>
 <style>
   html,body{margin:0;height:100%;overflow:hidden;font-family:system-ui,"Segoe UI",sans-serif;background:#f3f4f7}
   canvas{display:block;touch-action:none}
@@ -44,6 +44,7 @@
   <div class="botones" style="margin-top:8px">
     <button id="vista">Volver a la vista de frente</button>
     <button id="grabar">Grabar la entrada en vídeo</button>
+    <button id="blender">Exportar a Blender (GLB)</button>
   </div>
 </div>
 <div id="ayuda">Arrastra para girarla · rueda para acercar · púlsala y te guiña</div>
@@ -54,7 +55,10 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { SVGLoader } from 'three/addons/loaders/SVGLoader.js';
-import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
+import { TessellateModifier } from 'three/addons/modifiers/TessellateModifier.js';
+import { GLTFExporter } from 'three/addons/exporters/GLTFExporter.js';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { gsap } from 'gsap';
 
 const AZUL = '#8cbdfc', CREMA = '#fdfaf3', TINTA = '#231b2b', ROSA = '#ff8fb1', AZUL_M = '#2f6fe0', FONDO = '#f3f4f7';
@@ -95,14 +99,35 @@ const envEstudio = (() => {
   ventana(9, 9, 2.5, new THREE.Vector3(0, 14, 0));     // cenital
   return pmrem.fromScene(e, .02).texture;
 })();
+// Para la cápsula: pocas luces, grandes y de esquinas redondas, porque en la gelatina brillante se ven reflejadas tal cual.
+// Una ventana ancha arriba y una tira larga a un lado, el reflejo típico de una cápsula
+const envCapsula = (() => {
+  const e = new THREE.Scene();
+  const cielo = new THREE.SphereGeometry(20, 32, 24), p = cielo.attributes.position, col = new Float32Array(p.count * 3);
+  const suelo = new THREE.Color('#c9c3c4'), alto = new THREE.Color('#e9edf7'), c = new THREE.Color();
+  for (let i = 0; i < p.count; i++) c.lerpColors(suelo, alto, THREE.MathUtils.smoothstep(p.getY(i), -14, 12)).toArray(col, i * 3);
+  cielo.setAttribute('color', new THREE.BufferAttribute(col, 3));
+  e.add(new THREE.Mesh(cielo, new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.BackSide })));
+  const luz = (an, al, brillo, x, y, z) => {
+    const r = Math.min(an, al) / 2 * .95, s = new THREE.Shape().moveTo(an / 2, al / 2 - r);
+    for (const [sx, sy, a] of [[1, 1, 0], [-1, 1, 1], [-1, -1, 2], [1, -1, 3]]) s.absarc(sx * (an / 2 - r), sy * (al / 2 - r), r, a * Math.PI / 2, (a + 1) * Math.PI / 2);
+    const m = new THREE.Mesh(new THREE.ShapeGeometry(s, 16), new THREE.MeshBasicMaterial({ color: new THREE.Color('#ffffff').multiplyScalar(brillo), side: THREE.DoubleSide }));
+    m.position.set(x, y, z); m.lookAt(0, 0, 0); e.add(m);
+  };
+  luz(9, 5, 9, -6, 9.5, 7);
+  luz(1.7, 13, 6, 11, 2.5, 5);
+  return pmrem.fromScene(e, .012).texture;
+})();
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFShadowMap;
 const sol = new THREE.DirectionalLight('#fff6ec', 1.5); sol.position.set(2.5, 5, 4); escena.add(sol, sol.target);
 sol.shadow.mapSize.set(2048, 2048);
 Object.assign(sol.shadow.camera, { left: -1.8, right: 1.8, top: 1.8, bottom: -1.8, near: 1, far: 14 });
 sol.shadow.radius = 5; sol.shadow.bias = -.0004; sol.shadow.normalBias = .025;
-const relleno = new THREE.DirectionalLight('#dfe8ff', .55); relleno.position.set(-4, 2, 2); escena.add(relleno);
-const contraluz = new THREE.DirectionalLight('#ffffff', .9); contraluz.position.set(0, 3, -4); escena.add(contraluz);
+const relleno = new THREE.DirectionalLight('#cfdcff', .55); relleno.position.set(-4, 2, 2); escena.add(relleno);
+const contraluz = new THREE.DirectionalLight('#ffffff', 1.4); contraluz.position.set(0, 3, -4); escena.add(contraluz);
+// Rebote del suelo, cálido: ilumina por debajo la barriga para que su sombra tenga el mismo tono que las patas
+const rebote = new THREE.DirectionalLight('#fff1e4', 1); rebote.position.set(0, -3, 2); escena.add(rebote);
 
 let centrar = false;
 function ajustar() {
@@ -115,35 +140,6 @@ function ajustar() {
 ajustar();
 addEventListener('resize', ajustar);
 
-// ---------- Pelo: capas que se separan de la piel y se vuelven más ralas hacia fuera ----------
-const CAPAS = 16, LARGO = .035;
-const ruido = (() => {
-  // Ruido difuminado: mechones suaves en vez de granos sueltos
-  const n = 256;
-  let v = Float32Array.from({ length: n * n }, () => Math.random());
-  for (let pasada = 0; pasada < 1; pasada++) {
-    const w = new Float32Array(n * n);
-    for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) {
-      let suma = 0;
-      for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) suma += v[((y + dy + n) % n) * n + (x + dx + n) % n];
-      w[y * n + x] = suma / 9;
-    }
-    v = w;
-  }
-  let min = 1, max = 0; for (const a of v) { min = Math.min(min, a); max = Math.max(max, a); }
-  const d = new Uint8Array(n * n * 4);
-  for (let i = 0; i < n * n; i++) { const a = (v[i] - min) / (max - min) * 255; d[i * 4] = d[i * 4 + 1] = d[i * 4 + 2] = a; d[i * 4 + 3] = 255; }
-  const t = new THREE.DataTexture(d, n, n);
-  t.wrapS = t.wrapT = THREE.RepeatWrapping; t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter;
-  t.generateMipmaps = true; t.repeat.set(3, 3); t.needsUpdate = true; return t;
-})();
-const matsPelo = [];
-for (let i = 1; i <= CAPAS; i++) {
-  const h = i / CAPAS;
-  const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, alphaMap: ruido, alphaTest: Math.min(.95, .2 + h * .72), alphaToCoverage: true });
-  m.color.setScalar(.9 + .1 * h);
-  matsPelo.push(m);
-}
 // Terciopelo: tela de pelo muy corto; de frente se ve más oscura y en los bordes brilla con su propio color
 const normalTela = (() => {
   const n = 128;
@@ -169,124 +165,21 @@ const normalTela = (() => {
 })();
 const MATERIALES = {
   terciopelo: new THREE.MeshPhysicalMaterial({ vertexColors: true, roughness: .9, sheen: 1, sheenRoughness: .6, sheenColor: '#ffffff', normalMap: normalTela, normalScale: new THREE.Vector2(.25, .25) }),
-  peluche: new THREE.MeshPhysicalMaterial({ vertexColors: true, roughness: 1, sheen: 1, sheenRoughness: .5, sheenColor: '#ffffff', color: new THREE.Color().setScalar(.9) }),
-  liso: new THREE.MeshPhysicalMaterial({ vertexColors: true, roughness: .28, clearcoat: 1, clearcoatRoughness: .15 }),
   // 3D sin texturas y sin reflejos: volumen y luz suaves, como un muñeco de vinilo mate
   suave: new THREE.MeshPhysicalMaterial({ vertexColors: true, roughness: .62 }),
-  // Vectorial: colores planos, una sombra de borde nítido y contorno, como una ilustración
-  vectorial: new THREE.ShaderMaterial({
-    vertexColors: true,
-    uniforms: { uLuz: { value: new THREE.Vector3(-.45, .75, .55).normalize() } },
-    vertexShader: `
-      varying vec3 vColor; varying vec3 vN;
-      void main() {
-        vColor = color; vN = normalize(mat3(modelMatrix) * normal);
-        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
-      }`,
-    fragmentShader: `
-      uniform vec3 uLuz; varying vec3 vColor; varying vec3 vN;
-      void main() {
-        float t = smoothstep(-.015, .015, dot(normalize(vN), uLuz) + .12);
-        gl_FragColor = vec4(mix(vColor * vec3(.8, .84, .95), vColor, t), 1.0);
-        #include <colorspace_fragment>
-      }`,
-  }),
 };
-const CONTORNO = '#1f3f86';
-// ---------- Acabados nuevos ----------
-const U2 = { uTemblor: { value: 0 }, uTiempo: { value: 0 }, uSemilla: { value: 0 } };
-MATERIALES.plastilina = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .92 });
-MATERIALES.gominola = new THREE.MeshPhysicalMaterial({ vertexColors: true, transmission: .55, thickness: .3, roughness: .5, ior: 1.2, clearcoat: .8, clearcoatRoughness: .1 });
-MATERIALES.iridiscente = new THREE.MeshPhysicalMaterial({ vertexColors: true, metalness: .3, roughness: .12, clearcoat: 1, clearcoatRoughness: .05, iridescence: 1, iridescenceIOR: 1.8, iridescenceThicknessMinimum: 100, iridescenceThicknessMaximum: 1000 });
-MATERIALES.hinchable = new THREE.MeshPhysicalMaterial({ vertexColors: true, roughness: .12, clearcoat: 1, clearcoatRoughness: .04 });
-// Degradado pastel: la sombra no se oscurece sin más, cambia de tono hacia el lila
-MATERIALES.pastel = new THREE.ShaderMaterial({
-  vertexColors: true,
-  uniforms: { uLuz: { value: new THREE.Vector3(-.45, .75, .55).normalize() }, uSombra: { value: new THREE.Vector3(.95, .62, 1.08) } },
-  vertexShader: `
-    varying vec3 vColor; varying vec3 vN; varying vec3 vNv; varying vec3 vV;
-    void main() {
-      vColor = color; vN = normalize(mat3(modelMatrix) * normal); vNv = normalize(normalMatrix * normal);
-      vec4 mv = modelViewMatrix * vec4(position, 1.0); vV = -mv.xyz; gl_Position = projectionMatrix * mv;
-    }`,
-  fragmentShader: `
-    uniform vec3 uLuz; uniform vec3 uSombra; varying vec3 vColor; varying vec3 vN; varying vec3 vNv; varying vec3 vV;
-    void main() {
-      float d = dot(normalize(vN), uLuz) * .5 + .5;
-      vec3 c = mix(vColor * uSombra * .7, vColor * 1.05, smoothstep(.2, .95, d));
-      float canto = 1.0 - abs(dot(normalize(vNv), normalize(vV)));
-      c *= mix(1.0, .85, smoothstep(.6, 1.0, canto));
-      gl_FragColor = vec4(c, 1.0);
-      #include <colorspace_fragment>
-    }`,
-});
-const GLSL_RUIDO = `
-  float hashR(vec3 p) { p = fract(p * .3183099 + .1); p *= 17.0; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }
-  float ruido(vec3 x) {
-    vec3 i = floor(x), f = fract(x); f = f * f * (3.0 - 2.0 * f);
-    return mix(mix(mix(hashR(i), hashR(i + vec3(1, 0, 0)), f.x), mix(hashR(i + vec3(0, 1, 0)), hashR(i + vec3(1, 1, 0)), f.x), f.y),
-               mix(mix(hashR(i + vec3(0, 0, 1)), hashR(i + vec3(1, 0, 1)), f.x), mix(hashR(i + vec3(0, 1, 1)), hashR(i + vec3(1, 1, 1)), f.x), f.y), f.z);
-  }
-  float barro(vec3 p) { return ruido(p) + .5 * ruido(p * 2.3); }`;
-// canto: oscurece el borde de la silueta para que no se funda con el fondo claro
-// temblor: tiembla como gelatina después de moverse; barro: superficie irregular de plastilina que cambia un poco a cada paso
-// arcoiris: el color cambia con el ángulo desde el que se mira, como una pompa de jabón
-function retocar(m, { canto = false, temblor = false, plastilina = false, arcoiris = false } = {}) {
-  m.onBeforeCompile = sh => {
-    Object.assign(sh.uniforms, U2);
-    if (temblor || plastilina) sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nuniform float uTemblor; uniform float uTiempo; uniform float uSemilla;\n' + GLSL_RUIDO);
-    if (plastilina) sh.vertexShader = sh.vertexShader
-      .replace('#include <beginnormal_vertex>', `#include <beginnormal_vertex>
-        vec3 nBarro = objectNormal; vec3 pb = position * 3.5 + uSemilla;
-        float r0 = barro(pb);
-        vec3 gb = (vec3(barro(pb + vec3(.03, 0, 0)), barro(pb + vec3(0, .03, 0)), barro(pb + vec3(0, 0, .03))) - r0) / .03 * 3.5;
-        gb -= dot(gb, objectNormal) * objectNormal;
-        objectNormal = normalize(objectNormal - gb * .032);`)
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\n        transformed += nBarro * (r0 - .75) * .032;');
-    if (temblor) sh.vertexShader = sh.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
-        float alto = position.y + 1.1;
-        transformed.x += sin(position.y * 6.0 + uTiempo * 22.0) * uTemblor * alto;
-        transformed.z += cos(position.y * 5.0 + uTiempo * 19.0) * uTemblor * .6 * alto;`);
-    if (canto) sh.fragmentShader = sh.fragmentShader.replace('#include <opaque_fragment>', `
-        float canto = 1.0 - abs(dot(normal, normalize(vViewPosition)));
-        outgoingLight *= mix(1.0, .78, smoothstep(.55, 1.0, canto));
-        #include <opaque_fragment>`);
-    if (arcoiris) sh.fragmentShader = sh.fragmentShader.replace('#include <opaque_fragment>', `
-        float giro = 1.0 - abs(dot(normal, normalize(vViewPosition)));
-        vec3 tono = .5 + .5 * cos(6.2832 * (giro * 1.4 + normal.y * .35 + vec3(0.0, .33, .67)));
-        outgoingLight = mix(outgoingLight, outgoingLight * .55 + tono * .6, smoothstep(.05, .9, giro) * .75);
-        #include <opaque_fragment>`);
-  };
-  m.customProgramCacheKey = () => [canto, temblor, plastilina, arcoiris].join();
-}
-MATERIALES.capsula = new THREE.MeshPhysicalMaterial({ vertexColors: true, roughness: .28, clearcoat: 1, clearcoatRoughness: .15 });
-retocar(MATERIALES.capsula, { canto: true });
-MATERIALES.liso = new THREE.MeshPhysicalMaterial({ vertexColors: true, roughness: .4 });
-retocar(MATERIALES.liso, { canto: true });
-// La laca solo suma reflejos sobre el color de debajo; en el borde de la silueta se apaga para que no se funda con el fondo
-const matLaca = new THREE.MeshPhysicalMaterial({ color: '#000000', roughness: .07, ior: 1.8, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending });
-matLaca.onBeforeCompile = sh => {
-  sh.fragmentShader = sh.fragmentShader.replace('#include <opaque_fragment>', `
-    float cantoL = 1.0 - abs(dot(normal, normalize(vViewPosition)));
-    outgoingLight *= 1.0 - smoothstep(.35, .75, cantoL);
-    #include <opaque_fragment>`);
-};
-matLaca.customProgramCacheKey = () => 'laca';
 // 3D mate: como un vinilo blando, la luz entra un poco: las sombras salen más saturadas y hay un halo claro justo antes del borde
 MATERIALES.suave.onBeforeCompile = sh => {
   sh.fragmentShader = sh.fragmentShader.replace('#include <opaque_fragment>', `
     float canto = 1.0 - abs(dot(normal, normalize(vViewPosition)));
     float luz = dot(outgoingLight, vec3(.299, .587, .114)) / max(dot(diffuseColor.rgb, vec3(.299, .587, .114)), .001);
-    outgoingLight = mix(outgoingLight, outgoingLight * sqrt(diffuseColor.rgb) * 1.2, (1.0 - smoothstep(.25, .85, luz)) * .6);
+    // En la sombra la piel conserva su tono: la misma luz que le llega, pero con el color de la piel en vez de agrisarse
+    outgoingLight = mix(outgoingLight, diffuseColor.rgb * luz, (1.0 - smoothstep(.35, 1.0, luz)) * .8);
     outgoingLight += diffuseColor.rgb * smoothstep(.3, .7, canto) * (1.0 - smoothstep(.78, .95, canto)) * .07;
     outgoingLight *= mix(1.0, .78, smoothstep(.62, 1.0, canto));
     #include <opaque_fragment>`);
 };
 MATERIALES.suave.customProgramCacheKey = () => 'vinilo';
-retocar(MATERIALES.iridiscente, { arcoiris: true });
-retocar(MATERIALES.hinchable, { canto: true });
-retocar(MATERIALES.gominola, { temblor: true });
-retocar(MATERIALES.plastilina, { plastilina: true });
 MATERIALES.terciopelo.onBeforeCompile = sh => {
   sh.fragmentShader = sh.fragmentShader
     .replace('#include <color_fragment>', `#include <color_fragment>
@@ -296,6 +189,9 @@ MATERIALES.terciopelo.onBeforeCompile = sh => {
     .replace('#include <lights_physical_fragment>', `#include <lights_physical_fragment>
       material.sheenColor *= mix(colorTela, vec3(1.0), .6);`)
     .replace('#include <opaque_fragment>', `
+      // En la sombra la tela conserva su tono: el brillo de pelusa no la agrisa
+      float luzTela = dot(outgoingLight, vec3(.299, .587, .114)) / max(dot(colorTela, vec3(.299, .587, .114)), .001);
+      outgoingLight = mix(outgoingLight, colorTela * luzTela, (1.0 - smoothstep(.4, 1.05, luzTela)) * .8);
       // Halo aterciopelado: claro hacia el borde y una línea más oscura en la silueta misma
       float cantoTela = 1.0 - abs(dot(normal, normalize(vViewPosition)));
       outgoingLight += colorTela * pow(cantoTela, 1.4) * .55 * (1.0 - smoothstep(.9, 1.0, cantoTela));
@@ -303,39 +199,93 @@ MATERIALES.terciopelo.onBeforeCompile = sh => {
       #include <opaque_fragment>`);
 };
 MATERIALES.terciopelo.customProgramCacheKey = () => 'tela';
-const matContorno = new THREE.ShaderMaterial({
-  side: THREE.BackSide,
-  uniforms: { uColor: { value: new THREE.Color(CONTORNO) } },
-  vertexShader: `void main() { gl_Position = projectionMatrix * modelViewMatrix * vec4(position + normal * .02, 1.0); }`,
-  fragmentShader: `
-    uniform vec3 uColor;
-    void main() {
-      gl_FragColor = vec4(uColor, 1.0);
-      #include <colorspace_fragment>
-    }`,
-});
-let modo = 'suave';
-const bases = [], capas = [], contornos = [], lacas = [];
-function capa(geo, nor, dist, caida) {
-  const g = geo.clone(), p = g.attributes.position;
-  for (let k = 0; k < p.count; k++) p.setXYZ(k, p.getX(k) + nor.getX(k) * dist, p.getY(k) + nor.getY(k) * dist - caida, p.getZ(k) + nor.getZ(k) * dist);
-  g.setAttribute('color', geo.attributes.color);
-  return g;
+// Piel: como la de un personaje de animación. La luz entra un poco en la piel: la zona entre la luz y la sombra es ancha
+// y toma un tono más intenso del propio color (el azul más azul, el crema hacia melocotón) en vez de agrisarse.
+// El brillo es ancho y apagado, con un poco de pelusa en los bordes y un poro casi invisible que rompe los reflejos
+const poro = normalTela.clone(); poro.repeat.set(24, 24); poro.needsUpdate = true;
+// Sombras de contacto: cada punto de la piel se oscurece según lo cerca que tenga otra pieza (los brazos y las patas, el cuerpo,
+// los ojos, la costura). Se calculan con la geometría, sin ruido ni dientes en los bordes
+const CONTACTO = {
+  uCuerpoInv: { value: new THREE.Matrix4() },
+  uBrazoA: { value: [new THREE.Vector3(), new THREE.Vector3()] }, uBrazoB: { value: [new THREE.Vector3(), new THREE.Vector3()] },
+  uPiernaA: { value: [new THREE.Vector3(), new THREE.Vector3()] }, uPiernaB: { value: [new THREE.Vector3(), new THREE.Vector3()] },
+  uOjo: { value: [new THREE.Vector4(), new THREE.Vector4()] },
+};
+const PIEZA = { cuerpo: 0, brazo: 1, pierna: 2 };
+function crearPiel(pieza) {
+  const m = new THREE.MeshPhysicalMaterial({ vertexColors: true, roughness: .62, specularIntensity: .4, sheen: .3, sheenRoughness: .5, sheenColor: '#ffffff',
+    normalMap: poro, normalScale: new THREE.Vector2(.06, .06) });
+  m.onBeforeCompile = sh => {
+    Object.assign(sh.uniforms, CONTACTO);
+    const directa = 'reflectedLight.directDiffuse += irradiance * diffuseBRDF * ( 1.0 - F );';
+    const ambiente = 'vec3 diffuse = irradiance * BRDF_Lambert( material.diffuseContribution ) * ( 1.0 - singleScattering - multiScattering );';
+    const luces = THREE.ShaderChunk.lights_physical_pars_fragment;
+    if (!luces.includes(directa) || !luces.includes(ambiente)) console.warn('Piel: el sombreado de three.js ha cambiado');
+    sh.vertexShader = sh.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vMundo;')
+      .replace('#include <project_vertex>', '#include <project_vertex>\nvMundo = ( modelMatrix * vec4( transformed, 1.0 ) ).xyz;');
+    sh.fragmentShader = sh.fragmentShader
+      .replace('#include <common>', `#include <common>
+        #define PIEZA ${pieza}
+        varying vec3 vMundo;
+        uniform mat4 uCuerpoInv; uniform vec3 uBrazoA[2]; uniform vec3 uBrazoB[2]; uniform vec3 uPiernaA[2]; uniform vec3 uPiernaB[2]; uniform vec4 uOjo[2];
+        float aCapsula( vec3 p, vec3 a, vec3 b, float r ) {
+          vec3 pa = p - a, ba = b - a; float h = clamp( dot( pa, ba ) / dot( ba, ba ), 0.0, 1.0 );
+          return length( pa - ba * h ) - r;
+        }
+        // 1 lejos de la otra pieza; baja hasta 1 - fuerza al tocarla
+        float cerca( float d, float alcance, float fuerza ) { return 1.0 - fuerza * ( 1.0 - smoothstep( 0.0, alcance, max( d, 0.0 ) ) ); }
+        vec3 enElCuerpo( vec3 p ) { return ( uCuerpoInv * vec4( p, 1.0 ) ).xyz; }
+        float alCuerpo( vec3 p ) { vec3 q = enElCuerpo( p ); q.z /= ${PZ.toFixed(3)}; return aCapsula( q, vec3( 0.0, -${MED.toFixed(3)}, 0.0 ), vec3( 0.0, ${MED.toFixed(3)}, 0.0 ), ${RAD.toFixed(3)} ); }
+        float contacto() {
+          float ao = 1.0;
+          #if PIEZA == 0
+            for ( int i = 0; i < 2; i++ ) {
+              ao *= cerca( aCapsula( vMundo, uBrazoA[ i ], uBrazoB[ i ], .1 ), .16, .42 );
+              ao *= cerca( aCapsula( vMundo, uPiernaA[ i ], uPiernaB[ i ], .15 ), .12, .25 );
+              ao *= cerca( length( vMundo - uOjo[ i ].xyz ) - uOjo[ i ].w, .04, .3 * step( .01, uOjo[ i ].w ) );
+            }
+            ao *= cerca( abs( enElCuerpo( vMundo ).y ) - .012, .06, .3 );   // debajo y encima de la costura
+          #else
+            ao *= cerca( alCuerpo( vMundo ), PIEZA == 1 ? .14 : .1, .45 );
+          #endif
+          return ao;
+        }`)
+      .replace('#include <lights_physical_pars_fragment>', `
+        // Cuánto cambia cada canal del color en la sombra: más saturado, con la misma luminosidad
+        vec3 tonoSombra( vec3 c ) {
+          vec3 L = vec3( .2126, .7152, .0722 ), s = pow( max( c, vec3( 1e-4 ) ), vec3( 2.0 ) ) * vec3( 1.1, .95, 1.0 );
+          s *= .9 * dot( c, L ) / max( dot( s, L ), 1e-4 );
+          return clamp( s / max( c, vec3( 1e-3 ) ), 0.0, 1.5 );
+        }
+      ` + luces
+        .replace(directa, `
+          float nlPiel = dot( geometryNormal, directLight.direction );
+          float envolver = saturate( ( nlPiel + .5 ) / 1.5 );
+          vec3 tintePiel = mix( tonoSombra( material.diffuseColor ), vec3( 1.0 ), smoothstep( -.2, .65, nlPiel ) );
+          reflectedLight.directDiffuse += directLight.color * envolver * tintePiel * diffuseBRDF * ( 1.0 - F );`)
+        .replace(ambiente, ambiente + ' diffuse *= mix( vec3( 1.0 ), tonoSombra( material.diffuseColor ), .55 );'))
+      .replace('#include <opaque_fragment>', `
+        // La sombra de contacto también tiñe: oscurece hacia el tono saturado de la piel
+        float ao = contacto();
+        outgoingLight *= mix( mix( vec3( .5 ), tonoSombra( diffuseColor.rgb ) * .5, .45 ), vec3( 1.0 ), ao );
+        #include <opaque_fragment>`);
+  };
+  m.customProgramCacheKey = () => 'piel' + pieza;
+  return m;
 }
+const PIELES = [crearPiel(PIEZA.cuerpo), crearPiel(PIEZA.brazo), crearPiel(PIEZA.pierna)];
+MATERIALES.piel = PIELES[0];
+const bases = [];
 function parte(geo, colorDe, padre) {
-  const pos = geo.attributes.position, nor = geo.attributes.normal, col = new Float32Array(pos.count * 3), c = new THREE.Color();
+  const pos = geo.attributes.position, col = new Float32Array(pos.count * 3), c = new THREE.Color();
   for (let i = 0; i < pos.count; i++) { colorDe(pos.getX(i), pos.getY(i), pos.getZ(i), c); col[i * 3] = c.r; col[i * 3 + 1] = c.g; col[i * 3 + 2] = c.b; }
   const color = new THREE.BufferAttribute(col, 3);
   geo.setAttribute('color', color);
   const grupo = new THREE.Group(); padre.add(grupo);
-  const base = new THREE.Mesh(geo, MATERIALES.peluche); grupo.add(base); bases.push(base);
+  const base = new THREE.Mesh(geo, MATERIALES.suave); grupo.add(base); bases.push(base);
+  base.userData.pieza = padre.userData.pieza ?? PIEZA.cuerpo;
   base.castShadow = base.receiveShadow = true;
-  const laca = new THREE.Mesh(capa(geo, nor, .012, 0), matLaca); laca.renderOrder = 5; grupo.add(laca); lacas.push(laca);
-  const linea = new THREE.Mesh(geo, matContorno); grupo.add(linea); contornos.push(linea);
-  for (let i = 1; i <= CAPAS; i++) {
-    const h = i / CAPAS, s = new THREE.Mesh(capa(geo, nor, LARGO * h, LARGO * .35 * h * h), matsPelo[i - 1]);
-    grupo.add(s); capas.push(s);
-  }
   return grupo;
 }
 
@@ -348,115 +298,36 @@ const torso = new THREE.Group(); torso.position.y = RAD + MED; pivote.add(torso)
 const geoCuerpo = new THREE.CapsuleGeometry(RAD, MED * 2, 20, 72, 48); geoCuerpo.scale(1, 1, PZ);
 parte(geoCuerpo, (x, y, z, c) => c.lerpColors(crema, azul, THREE.MathUtils.smoothstep(y, -.015, .015)), torso);
 const costura = new THREE.Mesh(new THREE.TorusGeometry(RAD, .013, 10, 120), new THREE.MeshStandardMaterial({ color: '#d5deec', roughness: .8 }));
-costura.rotation.x = Math.PI / 2; torso.add(costura);
-const cuerpoBase = bases[0];
-
-// Cápsula transparente: la mitad de arriba opaca y la de abajo de cristal, con bolitas que se mueven
-const capsula = new THREE.Group(); torso.add(capsula);
-function mitad(geo, arriba) {
-  const g = geo.toNonIndexed(), nombres = ['position', 'normal', 'uv', 'color'], datos = Object.fromEntries(nombres.map(n => [n, []]));
-  const p = g.attributes.position;
-  for (let t = 0; t < p.count; t += 3) {
-    if ((p.getY(t) + p.getY(t + 1) + p.getY(t + 2) > 0) !== arriba) continue;
-    for (const n of nombres) { const a = g.attributes[n]; for (let k = 0; k < 3 * a.itemSize; k++) datos[n].push(a.array[t * a.itemSize + k]); }
-  }
-  const r = new THREE.BufferGeometry();
-  for (const n of nombres) r.setAttribute(n, new THREE.Float32BufferAttribute(datos[n], g.attributes[n].itemSize));
-  return r;
-}
-capsula.add(new THREE.Mesh(mitad(geoCuerpo, true), MATERIALES.capsula));
-const matCristal = new THREE.MeshPhysicalMaterial({ color: '#ffffff', transmission: 1, roughness: .1, thickness: .08, ior: 1.45, clearcoat: 1, clearcoatRoughness: .05, side: THREE.DoubleSide });
-capsula.add(new THREE.Mesh(mitad(geoCuerpo, false), matCristal));
-const tapa = new THREE.Mesh(new THREE.CircleGeometry(RAD - .01, 64), new THREE.MeshStandardMaterial({ color: '#5f93e6', roughness: .6 }));
-tapa.rotation.x = Math.PI / 2; tapa.scale.y = PZ; tapa.position.y = -.005; capsula.add(tapa);
-const BOLITAS = 140, R_BOLITA = .068, R_DENTRO = RAD - .035 - R_BOLITA;
-const bolitas = new THREE.InstancedMesh(new THREE.SphereGeometry(R_BOLITA, 16, 12), new THREE.MeshStandardMaterial({ roughness: .35 }), BOLITAS);
-const coloresBolita = ['#ffffff', '#ffd23f', '#ff8fb1', '#7fb2ff', '#ffffff', '#3ccf8e'].map(c => new THREE.Color(c));
-const bol = [];
-for (let i = 0; i < BOLITAS; i++) {
-  bolitas.setColorAt(i, coloresBolita[i % coloresBolita.length]);
-  bol.push({ p: new THREE.Vector3((Math.random() - .5) * .7, -.1 - Math.random() * .8, (Math.random() - .5) * .7), v: new THREE.Vector3() });
-}
-capsula.add(bolitas);
-const posTorso = new THREE.Vector3(), velTorso = new THREE.Vector3(), antTorso = new THREE.Vector3(), quatTorso = new THREE.Quaternion();
-const gLocal = new THREE.Vector3(), aTmp = new THREE.Vector3(), aTmp2 = new THREE.Vector3(), escTmp = new THREE.Vector3(), mTmp = new THREE.Object3D();
-let primeraVez = true;
-function dentroDeLaCapsula(b) {
-  const p = b.p, techo = -.01 - R_BOLITA;
-  if (p.y > techo) { p.y = techo; if (b.v.y > 0) b.v.y *= -.3; }
-  const cy = Math.max(p.y, -MED);
-  aTmp2.set(p.x, p.y - cy, p.z);
-  const d = aTmp2.length();
-  if (d > R_DENTRO) {
-    aTmp2.divideScalar(d);
-    p.set(aTmp2.x * R_DENTRO, cy + aTmp2.y * R_DENTRO, aTmp2.z * R_DENTRO);
-    const vn = b.v.dot(aTmp2);
-    if (vn > 0) b.v.addScaledVector(aTmp2, -1.5 * vn);
-  }
-}
-// Las bolitas se simulan dentro de la cápsula: la gravedad y los acelerones del cuerpo las mueven
-function simularBolitas(dt) {
-  torso.updateWorldMatrix(true, false);
-  torso.matrixWorld.decompose(posTorso, quatTorso, escTmp);
-  if (primeraVez) { antTorso.copy(posTorso); velTorso.set(0, 0, 0); primeraVez = false; }
-  const paso = Math.max(dt, 1e-3);
-  const vel = posTorso.clone().sub(antTorso).divideScalar(paso);
-  const acel = vel.clone().sub(velTorso).divideScalar(paso).clampLength(0, 40);
-  velTorso.copy(vel); antTorso.copy(posTorso);
-  gLocal.set(0, -7, 0).sub(acel.multiplyScalar(.6)).applyQuaternion(quatTorso.invert());
-  const pasos = 3, h = dt / pasos;
-  for (let s = 0; s < pasos; s++) {
-    for (const b of bol) { b.v.addScaledVector(gLocal, h).multiplyScalar(1 - 1.2 * h); b.p.addScaledVector(b.v, h); }
-    for (let i = 0; i < BOLITAS; i++) for (let j = i + 1; j < BOLITAS; j++) {
-      const a = bol[i], c = bol[j];
-      aTmp.subVectors(c.p, a.p);
-      const d2 = aTmp.lengthSq(), min = 2 * R_BOLITA;
-      if (d2 >= min * min || d2 < 1e-8) continue;
-      const d = Math.sqrt(d2), em = (min - d) / 2;
-      aTmp.divideScalar(d);
-      a.p.addScaledVector(aTmp, -em); c.p.addScaledVector(aTmp, em);
-      const vn = (c.v.x - a.v.x) * aTmp.x + (c.v.y - a.v.y) * aTmp.y + (c.v.z - a.v.z) * aTmp.z;
-      if (vn < 0) { a.v.addScaledVector(aTmp, vn * .6); c.v.addScaledVector(aTmp, -vn * .6); }
-    }
-    for (const b of bol) dentroDeLaCapsula(b);
-  }
-  for (let i = 0; i < BOLITAS; i++) { const q = bol[i].p; mTmp.position.set(q.x, q.y, q.z * PZ); mTmp.updateMatrix(); bolitas.setMatrixAt(i, mTmp.matrix); }
-  bolitas.instanceMatrix.needsUpdate = true;
-}
-
-// Hinchable: costuras de globo de polo a polo, por los lados y por detrás para no cruzar la cara
-const costurasGlobo = new THREE.Group(); torso.add(costurasGlobo);
-for (const grados of [35, 145, 215, 325]) {
-  const th = grados * Math.PI / 180, pts = [];
-  for (let i = 0; i <= 64; i++) {
-    const y = -(MED + RAD) + i / 64 * 2 * (MED + RAD), ay = Math.abs(y);
-    const r = (ay <= MED ? RAD : Math.sqrt(Math.max(RAD * RAD - (ay - MED) ** 2, 0))) + .004;
-    pts.push(new THREE.Vector3(r * Math.cos(th), y, r * Math.sin(th) * PZ));
-  }
-  const g = new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 128, .016, 8, false);
-  const pos = g.attributes.position, col = [], c = new THREE.Color();
-  for (let i = 0; i < pos.count; i++) { c.lerpColors(crema, azul, THREE.MathUtils.smoothstep(pos.getY(i), -.015, .015)).multiplyScalar(.74); col.push(c.r, c.g, c.b); }
-  g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
-  costurasGlobo.add(new THREE.Mesh(g, new THREE.MeshPhysicalMaterial({ vertexColors: true, roughness: .25, clearcoat: 1 })));
-}
-// Brillo de ilustración en la tapa: una raya y un punto blancos
-const brilloPastilla = new THREE.Group(); torso.add(brilloPastilla);
-(() => {
-  const mat = new THREE.MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: .85, depthWrite: false });
-  const inclinado = new THREE.Group(); inclinado.rotation.z = -.6; brilloPastilla.add(inclinado);
-  const raya = new THREE.Mesh(new THREE.CircleGeometry(1, 40), mat); raya.scale.set(.042, .14, 1); inclinado.add(raya);
-  const punto = new THREE.Mesh(new THREE.CircleGeometry(.03, 24), mat); punto.position.y = -.21; inclinado.add(punto);
-})();
+costura.rotation.x = Math.PI / 2; costura.scale.setScalar((RAD + .004) / RAD); costura.scale.y *= PZ; torso.add(costura);
 
 // Brazos y piernas
-// Brazo de una pieza, redondo: se estrecha un poco hacia la muñeca y acaba en una mano en forma de gota, algo adelantada
-const geoBrazo = (() => {
-  const perfil = [[.0001, -.54], [.035, -.535], [.065, -.52], [.088, -.498], [.103, -.467], [.109, -.43], [.104, -.38], [.09, -.33],
-    [.08, -.28], [.08, -.22], [.084, -.12], [.088, -.03], [.08, .02], [.05, .05], [.0001, .058]].map(([r, y]) => new THREE.Vector2(r, y));
-  const g = new THREE.LatheGeometry(perfil, 36);
+// La primera columna de puntos del torneado y la última están en el mismo sitio: comparten normal para que no se vea la raya
+function cerrarNormales(normal, porColumna) {
+  const a = new THREE.Vector3(), b = new THREE.Vector3(), ultima = normal.count - porColumna;
+  for (let i = 0; i < porColumna; i++) {
+    a.fromBufferAttribute(normal, i).add(b.fromBufferAttribute(normal, ultima + i)).normalize();
+    normal.setXYZ(i, a.x, a.y, a.z); normal.setXYZ(ultima + i, a.x, a.y, a.z);
+  }
+}
+// Tornea un perfil suavizado con una curva que pasa por sus puntos, para que la silueta no tenga quiebros
+// En userData.conUV deja la misma forma con sus UV, abiertas por detrás, para exportarla
+function tornear(puntos, deformar) {
+  const perfil = new THREE.SplineCurve(puntos.map(([r, y]) => new THREE.Vector2(r, y))).getPoints(90);
+  for (const v of perfil) v.x = Math.max(v.x, .0001);
+  let g = new THREE.LatheGeometry(perfil, 64, Math.PI);
   const p = g.attributes.position;
-  const CODO = -.2;
-  for (let i = 0; i < p.count; i++) {
+  for (let i = 0; i < p.count; i++) deformar(p, i);
+  const conUV = g.clone(); conUV.computeVertexNormals(); cerrarNormales(conUV.attributes.normal, perfil.length);
+  g.deleteAttribute('normal'); g.deleteAttribute('uv');
+  g = mergeVertices(g, 1e-5);
+  g.computeVertexNormals();
+  g.userData.conUV = conUV;
+  return g;
+}
+// Brazo de una pieza, redondo: se estrecha un poco hacia la muñeca y acaba en una mano en forma de gota, algo adelantada
+const CODO = -.2;
+const geoBrazo = tornear([[.0001, -.54], [.035, -.535], [.065, -.52], [.088, -.498], [.103, -.467], [.109, -.43], [.104, -.38], [.09, -.33],
+    [.08, -.28], [.08, -.22], [.084, -.12], [.088, -.03], [.08, .02], [.05, .05], [.0001, .058]], (p, i) => {
     const y = p.getY(i), mano = THREE.MathUtils.smoothstep(-y, .33, .43);
     let z = p.getZ(i) * (1 - .1 * mano);
     // Codo algo doblado: el antebrazo gira hacia delante, poco a poco para que no se note el pliegue
@@ -466,34 +337,24 @@ const geoBrazo = (() => {
       z = -dy * Math.sin(giro) + z * Math.cos(giro);
     }
     p.setZ(i, z);
-  }
-  g.computeVertexNormals();
-  return g;
-})();
+  });
 // Los hombros salen por debajo de la costura, para que no la atraviesen
 const brazos = [-1, 1].map(lado => {
   const g = new THREE.Group(); g.position.set(lado * (RAD - .03), -.1, 0); torso.add(g);
-  const forma = new THREE.Group(); forma.scale.set(1.12, .68, 1.12); g.add(forma);
+  const forma = new THREE.Group(); forma.scale.set(1.12, .68, 1.12); forma.userData.pieza = PIEZA.brazo; g.add(forma);
   parte(geoBrazo.clone(), (x, y, z, c) => c.copy(azul), forma); return g;
 });
 // Patas: salen de dentro del cuerpo (no se les ve el remate de arriba) y acaban en una planta algo más ancha y adelantada
 const ALTO_CADERA = .44;
-const geoPierna = (() => {
-  // Perfil de una sola pieza: estrecha arriba, se ensancha y se redondea en la planta
-  const perfil = [[.0001, -.58], [.09, -.578], [.15, -.566], [.19, -.54], [.205, -.5], [.2, -.45], [.18, -.38], [.16, -.28], [.152, -.2], [.13, -.15], [.0001, -.13]]
-    .map(([r, y]) => new THREE.Vector2(r, y));
-  const g = new THREE.LatheGeometry(perfil, 40);
-  const p = g.attributes.position;
-  for (let i = 0; i < p.count; i++) {
-    const y = p.getY(i), z = p.getZ(i), punta = THREE.MathUtils.smoothstep(-y, .36, .5);
-    p.setZ(i, z * (1 + .25 * punta) + .045 * punta);   // la puntera, un poco adelantada
-  }
-  g.computeVertexNormals();
-  return g;
-})();
+// Perfil de una sola pieza: estrecha arriba, se ensancha y se redondea en la planta
+const geoPierna = tornear([[.0001, -.58], [.09, -.578], [.15, -.566], [.19, -.54], [.205, -.5], [.2, -.45], [.18, -.38], [.16, -.28], [.152, -.2], [.13, -.15], [.0001, -.13]], (p, i) => {
+  const y = p.getY(i), z = p.getZ(i), punta = THREE.MathUtils.smoothstep(-y, .36, .5);
+  p.setZ(i, z * (1 + .25 * punta) + .045 * punta);   // la puntera, un poco adelantada
+});
 const piernas = [-1, 1].map(lado => {
   // Cortitas, casi juntas y con las puntas un poco hacia fuera
   const g = new THREE.Group(); g.position.set(lado * .2, ALTO_CADERA, 0); g.scale.set(.88, .76, .88); g.rotation.y = lado * .2; raiz.add(g);
+  g.userData.pieza = PIEZA.pierna;
   parte(geoPierna.clone(), (x, y, z, c) => c.copy(crema), g); return g;
 });
 
@@ -507,7 +368,12 @@ function sobreSuperficie(obj, x, y, extra) {
   obj.position.set(x, y, zz * PZ).addScaledVector(nTmp, extra);
   obj.quaternion.setFromUnitVectors(Z, nTmp);
 }
-const desfase = () => modo === 'peluche' ? LARGO * .75 : modo === 'terciopelo' ? .006 : modo === 'vectorial' ? .008 : modo === 'plastilina' ? .022 : .006;
+// Punto de la superficie a una altura y un ángulo alrededor del cuerpo, separado h por fuera
+function puntoDelCuerpo(ang, y, h, p) {
+  const yc = THREE.MathUtils.clamp(y, -MED, MED), dy = y - yc, r = Math.sqrt(Math.max(RAD * RAD - dy * dy, 1e-4));
+  nTmp.set(r * Math.sin(ang), dy, r * Math.cos(ang) / PZ).normalize();
+  return p.set(r * Math.sin(ang), y, r * Math.cos(ang) * PZ).addScaledVector(nTmp, h);
+}
 
 const matOjo = new THREE.MeshPhysicalMaterial({ color: '#1b1420', roughness: .12, clearcoat: 1 });
 const matBlanco = new THREE.MeshBasicMaterial({ color: '#ffffff' });
@@ -521,13 +387,16 @@ const geoCorazon = (() => {
   g.center(); g.rotateZ(Math.PI); g.scale(.0068, .0068, .0068); return g;
 })();
 const matCorazon = new THREE.MeshPhysicalMaterial({ color: '#ff3d6e', roughness: .25, clearcoat: 1 });
+// La lente del ojo tiene el centro metido en el cuerpo: solo asoma la parte delantera y no queda hueco por debajo
+const OJO_R = .094, OJO_Z = .0705, OJO_HUNDIDO = .032;
 const ojos = [-1, 1].map(lado => {
   const g = new THREE.Group(); torso.add(g);
   const bola = new THREE.Group(); g.add(bola);
-  const negro = new THREE.Mesh(new THREE.SphereGeometry(.085, 32, 20), matOjo); negro.scale.z = .6; bola.add(negro);
-  // Un brillo grande arriba hacia dentro y otro pequeño abajo hacia fuera
-  const brillo = new THREE.Mesh(new THREE.SphereGeometry(.026, 16, 10), matBlanco); brillo.position.set(-lado * .026, .032, .044); bola.add(brillo);
-  const brilloChico = new THREE.Mesh(new THREE.SphereGeometry(.012, 12, 8), matBlanco); brilloChico.position.set(lado * .03, -.03, .044); bola.add(brilloChico);
+  const negro = new THREE.Mesh(new THREE.SphereGeometry(OJO_R, 40, 24), matOjo); negro.scale.z = OJO_Z / OJO_R; bola.add(negro);
+  // Un brillo grande arriba hacia dentro y otro pequeño abajo hacia fuera, pegados a la lente
+  const sobreLaLente = (m, x, y) => { m.position.set(x, y, OJO_Z * Math.sqrt(1 - (x * x + y * y) / (OJO_R * OJO_R)) - .002); m.scale.z = .45; bola.add(m); };
+  sobreLaLente(new THREE.Mesh(new THREE.SphereGeometry(.029, 16, 10), matBlanco), -lado * .029, .035);
+  sobreLaLente(new THREE.Mesh(new THREE.SphereGeometry(.013, 12, 8), matBlanco), lado * .033, -.033);
   const feliz = new THREE.Mesh(new THREE.TorusGeometry(.07, .017, 10, 28, Math.PI), matTinta); feliz.position.y = -.03; g.add(feliz);
   const cerrado = new THREE.Mesh(new THREE.TorusGeometry(.07, .017, 10, 28, Math.PI), matTinta); cerrado.rotation.z = Math.PI; cerrado.position.y = .025; g.add(cerrado);
   const corazon = new THREE.Mesh(geoCorazon, matCorazon); corazon.position.z = .01; g.add(corazon);
@@ -541,11 +410,11 @@ const bocaMalla = new THREE.Mesh(new THREE.BufferGeometry(), matTinta);
 const lengua = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshStandardMaterial({ color: '#ff7a9a', roughness: .6 })); lengua.position.z = .03;
 bocaDentro.add(bocaMalla, lengua);
 let firmaBoca = '';
-function rehacerBoca() {
+function rehacerBoca(cara, voz) {
   // Mientras habla, la boca la mueve la voz: se abre con el volumen y se redondea en las oes y las ues
-  const k = habla.activa, conVoz = (x, y) => x + (y - x) * k;
-  const w = conVoz(C.bocaW, .37 - .16 * habla.redonda), c = conVoz(C.bocaCurva, .55), a = conVoz(Math.max(0, C.bocaAbre), habla.abre),
-    r = conVoz(C.bocaRedonda, habla.redonda * Math.min(1, habla.abre * 3)), s = C.bocaSesgo * (1 - k), l = conVoz(THREE.MathUtils.clamp(C.lengua, 0, 1), .5);
+  const k = voz.activa, conVoz = (x, y) => x + (y - x) * k;
+  const w = conVoz(cara.bocaW, .37 - .16 * voz.redonda), c = conVoz(cara.bocaCurva, .55), a = conVoz(Math.max(0, cara.bocaAbre), voz.abre),
+    r = conVoz(cara.bocaRedonda, voz.redonda * Math.min(1, voz.abre * 3)), s = cara.bocaSesgo * (1 - k), l = conVoz(THREE.MathUtils.clamp(cara.lengua, 0, 1), .5);
   const firma = [w, c, a, r, s, l].map(v => v.toFixed(3)).join();
   if (firma === firmaBoca) return;
   firmaBoca = firma;
@@ -575,13 +444,15 @@ const texRubor = (() => {
 })();
 const matRubor = new THREE.MeshBasicMaterial({ color: ROSA, map: texRubor, transparent: true, depthWrite: false });
 const mejillas = [-1, 1].map(lado => {
-  const g = new THREE.Group(), m = new THREE.Mesh(new THREE.PlaneGeometry(.19, .11), matRubor);
+  const g = new THREE.Group(), geo = new THREE.PlaneGeometry(.19, .11, 16, 8), q = geo.attributes.position;
+  for (let i = 0; i < q.count; i++) q.setZ(i, -(q.getX(i) ** 2) / (2 * .5));   // curvado como la mejilla
+  const m = new THREE.Mesh(geo, matRubor);
   g.add(m); torso.add(g); g.userData.lado = lado; return g;
 });
 
 // La M bordada en la barriga, curvada sobre la cápsula
 const emblema = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshStandardMaterial({ color: AZUL_M, roughness: .75 }));
-emblema.position.y = -.4; torso.add(emblema);
+torso.add(emblema);
 const formaM = (() => {
   const svg = new SVGLoader().parse(`<svg xmlns="http://www.w3.org/2000/svg"><path d="${TRAZO_M}"/></svg>`);
   const original = svg.paths[0].toShapes(true)[0], pts = [];
@@ -592,15 +463,22 @@ const formaM = (() => {
   if (pts[0].distanceTo(pts[pts.length - 1]) < 1e-5) pts.pop();
   return new THREE.Shape(pts);
 })();
+// Cada punto de la M va a la superficie a su altura y sale por la normal: sigue la curva del cuerpo también hacia abajo
 function construirEmblema() {
-  const g = new THREE.ExtrudeGeometry(formaM, { depth: .018, bevelEnabled: true, bevelThickness: .006, bevelSize: .004, bevelSegments: 2 });
-  const p = g.attributes.position, radio = RAD + desfase() - .01;
+  let g = new THREE.ExtrudeGeometry(formaM, { depth: .003, bevelEnabled: true, bevelThickness: .003, bevelSize: .0025, bevelSegments: 3 });
+  // Triángulos pequeños antes de curvarla: los largos, de lado a lado del trazo, quedarían por debajo de la curva del cuerpo
+  g = new TessellateModifier(.012, 8).modify(g);
+  const p = g.attributes.position, v = new THREE.Vector3();
   for (let i = 0; i < p.count; i++) {
-    const x = p.getX(i), z = p.getZ(i), ang = x / radio;
-    p.setXYZ(i, (radio + z) * Math.sin(ang), p.getY(i), (radio + z) * Math.cos(ang) * PZ);
+    const y = p.getY(i) - .4, yc = THREE.MathUtils.clamp(y, -MED, MED), r = Math.sqrt(Math.max(RAD * RAD - (y - yc) ** 2, 1e-4));
+    puntoDelCuerpo(p.getX(i) / r, y, p.getZ(i) - .001, v);
+    p.setXYZ(i, v.x, v.y, v.z);
   }
-  g.computeVertexNormals();
-  emblema.geometry.dispose(); emblema.geometry = g;
+  // Los vértices compartidos se unen para que la luz pase suave de un triángulo a otro: si no, los triángulos largos de la cara se ven como rayas
+  g.deleteAttribute('normal'); g.deleteAttribute('uv');
+  const suave = mergeVertices(g, 1e-6);
+  suave.computeVertexNormals();
+  emblema.geometry.dispose(); emblema.geometry = suave;
 }
 
 // ---------- Logo que se escribe ----------
@@ -623,54 +501,109 @@ const sombra = (() => {
   m.rotation.x = -Math.PI / 2; escena.add(m); return m;
 })();
 
-// En el acabado vectorial, la cara, la M, la costura y la sombra pasan a colores planos, sin luces
-const plano = (color, extra = {}) => new THREE.MeshBasicMaterial({ color, ...extra });
-const circulo = (() => {
-  const c = document.createElement('canvas'); c.width = c.height = 128;
-  const g = c.getContext('2d'); g.fillStyle = '#fff'; g.beginPath(); g.arc(64, 64, 62, 0, Math.PI * 2); g.fill();
-  return new THREE.CanvasTexture(c);
-})();
-const PLANOS = new Map([
-  [matOjo, plano('#1b1420')], [matTinta, plano(TINTA)], [matCorazon, plano('#ff3d6e')], [lengua.material, plano('#ff7a9a')],
-  [emblema.material, plano(AZUL_M)], [costura.material, plano(CONTORNO)],
-  [matRubor, plano(ROSA, { map: circulo, transparent: true, depthWrite: false })],
-  [sombra.material, plano('#d9deea', { map: circulo, transparent: true, depthWrite: false })],
-]);
-function materialesPlanos(si) {
-  escena.traverse(o => {
-    if (!o.isMesh) return;
-    const original = o.userData.original ?? o.material;
-    if (!PLANOS.has(original)) return;
-    o.userData.original = original;
-    o.material = si ? PLANOS.get(original) : original;
+// El mate, con luz de estudio, sombras y sin contraluz para que el borde no se funda con el fondo;
+// el terciopelo, con más contraste y contraluz para que brille el pelo del borde
+// La piel, con la luz de estudio, un contraluz suave para el borde y sus sombras de contacto en vez de sombras proyectadas
+// El terciopelo de Blender ya trae el brillo de pelusa y las sombras de contacto horneadas: no necesita las proyectadas, que sobre la pelusa salen con grano
+const LUCES = {
+  suave: { entorno: envEstudio, ambiente: .8, sol: 1.5, relleno: .55, contraluz: 0, rebote: false, sombras: true },
+  piel: { entorno: envEstudio, ambiente: .42, sol: 2, relleno: .22, contraluz: 1, rebote: true, sombras: false },
+  terciopelo: { entorno: envSala, ambiente: .5, sol: 1.8, relleno: .25, contraluz: 1.4, rebote: false, sombras: false },
+  afelpado: { entorno: envEstudio, ambiente: .62, sol: 2, relleno: .3, contraluz: 2, rebote: true, sombras: false },
+  pelito: { entorno: envEstudio, ambiente: .62, sol: 2, relleno: .3, contraluz: 2, rebote: true, sombras: false },
+  cutis: { entorno: envEstudio, ambiente: .37, sol: 2.2, relleno: .12, contraluz: 1.2, rebote: true, sombras: false },
+  capsula: { entorno: envCapsula, ambiente: 1.1, sol: 0, relleno: 0, contraluz: 0, rebote: false, sombras: false },
+};
+let modo = 'suave';
+function iluminar(l) {
+  escena.environment = l.entorno; escena.environmentIntensity = l.ambiente;
+  sol.castShadow = l.sombras; sol.intensity = l.sol; relleno.intensity = l.relleno;
+  contraluz.visible = l.contraluz > 0; contraluz.intensity = l.contraluz;
+  rebote.visible = l.rebote;
+}
+function ponerMaterial(n) {
+  for (const b of bases) b.material = n === 'piel' ? PIELES[b.userData.pieza] : MATERIALES[n];
+}
+async function aplicarModo(n) {
+  modo = n;
+  if (TELAS[n]) await (TELAS[n].carga ??= cargarTela(TELAS[n]));
+  else ponerMaterial(n);
+  if (modo !== n) return;   // mientras cargaba se ha elegido otro
+  iluminar(LUCES[n]);
+  mostrarPiezas();
+}
+
+// ---------- Telas hechas en Blender ----------
+// Los scripts de blender/ hacen las piezas de terciopelo, de pelito, de piel y de cápsula. Aquí se cuelgan al lado de las originales, y según el aspecto se ven
+// unas u otras: la cara y los gestos siguen siendo los mismos. Van en un .js en base64 porque un archivo abierto sin servidor no puede leer un .glb
+const casillaEmblema = document.getElementById('emblema');
+// boca: cuánto se separa la boca del cuerpo, para que no la tape el pelo
+const TELAS = {
+  afelpado: { archivo: 'terciopelo.js', variable: 'TERCIOPELO', boca: -.004, piezas: [] },
+  pelito: { archivo: 'pelito.js', variable: 'PELITO', boca: -.004, piezas: [] },
+  cutis: { archivo: 'piel.js', variable: 'PIEL', piezas: [] },
+  capsula: { archivo: 'capsula.js', variable: 'CAPSULA', piezas: [] },
+};
+function leerScript(src) {
+  return new Promise((ok, mal) => {
+    const s = document.createElement('script'); s.src = src; s.onload = ok; s.onerror = () => mal(new Error('No se ha podido leer ' + src));
+    document.head.append(s);
   });
 }
-function aplicarModo(n) {
-  modo = n;
-  for (const b of bases) b.material = MATERIALES[n];
-  for (const c of capas) c.visible = n === 'peluche';
-  for (const c of contornos) c.visible = n === 'vectorial';
-  cuerpoBase.visible = n !== 'capsula';
-  capsula.visible = n === 'capsula';
-  costurasGlobo.visible = n === 'hinchable';
-  brilloPastilla.visible = n === 'vectorial';
-  // En los acabados lisos, sin contraluz y con menos reflejo del entorno: si no, el borde se aclara y se funde con el fondo
-  for (const l of lacas) l.visible = n === 'liso';
-  const estudio = n === 'suave' || n === 'liso';
-  escena.environment = estudio ? envEstudio : envSala;
-  sol.castShadow = estudio;
-  const lisa = !['peluche', 'terciopelo', 'vectorial'].includes(n);
-  contraluz.visible = !lisa;
-  const tela = n === 'terciopelo';
-  sol.intensity = tela ? 1.8 : 1.5; relleno.intensity = tela ? .25 : .55; contraluz.intensity = tela ? 1.4 : .9;
-  escena.environmentIntensity = n === 'iridiscente' ? 1.5 : n === 'suave' ? .8 : n === 'liso' ? .6 : n === 'terciopelo' ? .5 : lisa ? .5 : .8;
-  sobreSuperficie(brilloPastilla, -.34, .62, desfase() + .002);
-  materialesPlanos(n === 'vectorial');
-  const s = (RAD + (n === 'peluche' ? LARGO * .55 : .004)) / RAD;
-  costura.scale.set(s, s, 1); costura.scale.y = s * PZ;
-  construirEmblema();
+async function cargarTela(tela) {
+  await leerScript(tela.archivo);
+  const bytes = Uint8Array.from(atob(window[tela.variable]), ch => ch.charCodeAt(0)); delete window[tela.variable];
+  const { scene } = await new GLTFLoader().parseAsync(bytes.buffer, '');
+  const sitios = { Costura: torso, Emblema_M: torso, Brazo_R: brazos[0], Brazo_L: brazos[1], Pierna_R: piernas[0], Pierna_L: piernas[1], Cuerpo: torso };
+  const piezas = Object.keys(sitios).map(n => scene.getObjectByName(n)).filter(Boolean);
+  for (const p of piezas) colgarTela(p, sitios[p.name]);
+  tela.piezas = piezas;
+}
+// La piel de Blender trae el color, el poro y el brillo; la luz que entra en la piel y las sombras de contacto las pone el sombreado de esta página
+function prepararPiel(m) {
+  const pieza = /^Piel_(\w+)$/.exec(m.material?.name)?.[1];
+  if (!pieza) return;
+  const { name, map, normalMap, roughnessMap } = m.material;
+  m.material = Object.assign(crearPiel(PIEZA[pieza]), { name, map, normalMap, roughnessMap, roughness: 1, vertexColors: false });
+  m.material.normalScale.setScalar(.45);
+  map.anisotropy = 8;   // en la coronilla la textura se junta en un punto: sin esto se mezclan el azul y el crema
+}
+function prepararPelo(m) {
+  if (m.material?.name !== 'Pelusa') return;
+  m.renderOrder = -1;   // los coloretes, encima
+  if (m.material.alphaTest > 0) difuminarPelo(m.material);
+}
+// En el archivo cada capa recorta los pelos en seco, para que se vea en cualquier visor. Aquí se funden: la textura dice lo alto que es cada pelo
+// y el alfa de cada capa, a qué altura está (umbral / altura). Las capas van de dentro afuera en la malla, así que se mezclan en orden
+function difuminarPelo(material) {
+  const umbral = material.alphaTest.toFixed(4);
+  Object.assign(material, { alphaTest: 0, transparent: true, depthWrite: false });
+  material.onBeforeCompile = sh => {
+    sh.fragmentShader = sh.fragmentShader.replace('#include <color_fragment>', `
+      float capa = ${umbral} / vColor.a;
+      diffuseColor.rgb *= vColor.rgb;
+      diffuseColor.a = smoothstep( capa - .22, capa + .12, diffuseColor.a ) * .85;`);
+  };
+  material.customProgramCacheKey = () => 'pelo';
+}
+function colgarTela(pieza, sitio) {
+  // La cara la pone la página: del cuerpo de Blender solo se queda la tela
+  for (const h of [...pieza.children]) if (/^(Ojo|Boca|Mejilla)/.test(h.name)) h.removeFromParent();
+  pieza.traverse(prepararPelo); pieza.traverse(prepararPiel);
+  sitio.add(pieza);
+  if (sitio !== torso) {   // el origen ya es la articulación, y la escala la trae aplicada
+    pieza.position.set(0, 0, 0); pieza.quaternion.identity();
+    pieza.scale.set(1 / sitio.scale.x, 1 / sitio.scale.y, 1 / sitio.scale.z);
+  } else if (pieza.name === 'Cuerpo') pieza.position.set(0, 0, 0);
+}
+function mostrarPiezas() {
+  const conM = casillaEmblema.checked, original = !TELAS[modo];
+  for (const m of [...bases, costura]) m.visible = original;
+  emblema.visible = original && conM;
+  for (const [n, tela] of Object.entries(TELAS)) for (const p of tela.piezas) p.visible = n === modo && (conM || p.name !== 'Emblema_M');
 }
 aplicarModo('suave');
+construirEmblema();
 
 // ---------- Estado ----------
 const REPOSO = { x: 0, y: 0, ry: 0, rz: 0, rx: 0, esc: 1, sx: 1, sy: 1, brazoIz: 0, brazoDe: 0, brazoIzX: 0, brazoDeX: 0, piernaIz: 0, piernaDe: 0, respira: 1 };
@@ -915,10 +848,12 @@ function decirFrase(i) {
   const buffer = audioCtx.createBuffer(1, pista.muestras.length, pista.tasa);
   buffer.copyToChannel(pista.muestras, 0);
   const fuente = audioCtx.createBufferSource(); fuente.buffer = buffer; fuente.connect(audioCtx.destination);
-  fuente.onended = () => { if (fuenteVoz === fuente) { fuenteVoz = null; pistaVoz = null; } };
+  // Si la frase lleva cara, la pone mientras habla y al acabar vuelve a la que tenía
+  fuente.onended = () => { if (fuenteVoz === fuente) { fuenteVoz = null; pistaVoz = null; if (v.cara) expresion(exprBase); } };
   fuente.start();
   fuenteVoz = fuente;
   pistaVoz = { marcos: pista.marcos, inicio: audioCtx.currentTime };
+  if (v.cara) expresion(v.cara);
   if (v.gesto) hacer(v.gesto);
 }
 
@@ -975,7 +910,7 @@ function moverBocaAlHablar(dt) {
 // ---------- Panel ----------
 const NOMBRES_EXPR = { neutral: 'Neutral', contenta: 'Contenta', risa: 'Risa', sorpresa: 'Sorpresa', triste: 'Triste', preocupada: 'Preocupada', picara: 'Pícara', sueno: 'Sueño', enamorada: 'Enamorada' };
 const NOMBRES_GESTOS = { entrada: 'Entrada (como el vídeo)', saludar: 'Saludar', saltar: 'Saltar', bailar: 'Bailar', celebrar: 'Celebrar', si: 'Decir sí', no: 'Decir no', caminar: 'Caminar', susto: 'Susto', dormirse: 'Dormirse', toma: '¡Toma hecha!' };
-const NOMBRES_MODO = { suave: '3D mate', liso: '3D brillante', capsula: 'Cápsula con bolitas', pastel: 'Degradado pastel', plastilina: 'Plastilina', gominola: 'Gominola', iridiscente: 'Iridiscente', hinchable: 'Hinchable', vectorial: 'Vectorial', terciopelo: 'Terciopelo', peluche: 'Peluche' };
+const NOMBRES_MODO = { capsula: 'Cápsula', suave: '3D mate', piel: 'Piel', terciopelo: 'Terciopelo', afelpado: 'Terciopelo de Blender', pelito: 'Pelito', cutis: 'Piel de Blender' };
 function botones(id, nombres, alPulsar, marcar) {
   const caja = document.getElementById(id);
   for (const [clave, texto] of Object.entries(nombres)) {
@@ -997,7 +932,7 @@ cajaTexto.addEventListener('keydown', e => { if (e.key === 'Enter') decirTexto(c
 botones('materiales', NOMBRES_MODO, aplicarModo, true);
 const seguirRaton = document.getElementById('raton');
 document.getElementById('logo').onchange = e => { logo.visible = e.target.checked; };
-document.getElementById('emblema').onchange = e => { emblema.visible = e.target.checked; };
+casillaEmblema.onchange = mostrarPiezas;
 document.getElementById('girar').onchange = e => { controles.autoRotate = e.target.checked; };
 function vistaDeFrente(dur = .8) {
   controles.autoRotate = false; document.getElementById('girar').checked = false;
@@ -1038,25 +973,158 @@ renderer.domElement.addEventListener('pointerup', e => {
   if (rayo.intersectObjects(bases).length) hacer('guino');
 });
 
+// Dónde están ahora el cuerpo, los brazos (del hombro a la mano), las patas y los ojos, para las sombras de contacto de la piel
+const MANO = new THREE.Vector3(0, -.43 * .68 + .02, .12);
+function colocarContacto() {
+  torso.updateWorldMatrix(true, false);
+  CONTACTO.uCuerpoInv.value.copy(torso.matrixWorld).invert();
+  brazos.forEach((b, i) => {
+    b.updateWorldMatrix(true, false);
+    CONTACTO.uBrazoA.value[i].set(0, -.02, 0).applyMatrix4(b.matrixWorld);
+    CONTACTO.uBrazoB.value[i].copy(MANO).applyMatrix4(b.matrixWorld);
+  });
+  piernas.forEach((p, i) => {
+    p.updateWorldMatrix(true, false);
+    CONTACTO.uPiernaA.value[i].set(0, -.2, 0).applyMatrix4(p.matrixWorld);
+    CONTACTO.uPiernaB.value[i].set(0, -.46, .03).applyMatrix4(p.matrixWorld);
+  });
+  ojos.forEach((o, i) => {
+    o.g.updateWorldMatrix(true, false);
+    const v = CONTACTO.uOjo.value[i], c = new THREE.Vector3().setFromMatrixPosition(o.g.matrixWorld);
+    v.set(c.x, c.y, c.z, OJO_R * .9 * o.bola.scale.x);
+  });
+}
+
+// ---------- Pose ----------
+// Coloca el cuerpo según el estado; resp y vaiven son la respiración y el balanceo de este momento
+function colocarCuerpo(e, resp = 0, vaiven = 0) {
+  raiz.position.set(e.x, e.y, 0);
+  raiz.rotation.y = e.ry;
+  raiz.scale.setScalar(Math.max(e.esc, .001));
+  pivote.rotation.set(e.rx, 0, e.rz + vaiven);
+  pivote.scale.set(e.sx * (1 - resp * .5), e.sy * (1 + resp), e.sx * (1 - resp * .5));
+  brazos[0].rotation.set(e.brazoIzX + .22, 0, -(.3 + e.brazoIz));
+  brazos[1].rotation.set(e.brazoDeX + .22, 0, .3 + e.brazoDe);
+  piernas[0].position.y = ALTO_CADERA + e.piernaIz; piernas[0].rotation.x = -e.piernaIz * 1.6;
+  piernas[1].position.y = ALTO_CADERA + e.piernaDe; piernas[1].rotation.x = -e.piernaDe * 1.6;
+}
+function colocarCara(cara, mirada, voz, parpadeo, latido) {
+  const ox = mirada.x * .06, oy = mirada.y * .045;
+  for (const o of ojos) {
+    sobreSuperficie(o.g, o.lado * .24 + ox, .275 + oy, 0);
+    const fe = THREE.MathUtils.clamp(o.lado < 0 ? cara.felizL : cara.felizR, 0, 1);
+    const ce = THREE.MathUtils.clamp(cara.cerrado, 0, 1), am = THREE.MathUtils.clamp(cara.amor, 0, 1);
+    const visible = 1 - Math.max(fe, ce, am);
+    const abre = Math.max(cara.abre * (1 - parpadeo), .08);
+    o.bola.scale.set(cara.ojoTam * visible + .001, cara.ojoTam * visible * abre + .001, cara.ojoTam * visible + .001);
+    o.bola.position.set(mirada.x * .012, mirada.y * .012, -OJO_HUNDIDO);
+    o.feliz.scale.setScalar(fe + .001); o.feliz.visible = fe > .01;
+    o.cerrado.scale.setScalar(ce * (1 - fe) + .001); o.cerrado.visible = ce > .01;
+    o.corazon.scale.setScalar(1.25 * am * (1 + .08 * latido) + .001); o.corazon.visible = am > .01;
+  }
+  sobreSuperficie(boca, ox * .8, .158 + oy * .8, TELAS[modo]?.boca ?? -.012);
+  rehacerBoca(cara, voz);
+  for (const m of mejillas) {
+    sobreSuperficie(m, m.userData.lado * .31 + ox * .7, .165 + oy * .7, .004);
+    m.scale.setScalar(.8 + .3 * Math.min(cara.rubor, 1.5));
+  }
+  matRubor.opacity = .85 * Math.min(cara.rubor, 1);
+}
+
+// ---------- Exportar a Blender ----------
+// El personaje en pose neutra, en un GLB: cada pieza es un objeto con nombre, con UV, sin escala y con el origen en su articulación.
+// Los acabados de piel, vinilo y terciopelo son shaders de esta página y no caben en el archivo: van solo los colores y el brillo
+const SIN_VOZ = { abre: 0, redonda: 0, activa: 0 };
+const SIN_MIRADA = new THREE.Vector2();
+// UV vistas de frente, para las piezas casi planas
+function uvDeFrente(geo) {
+  geo.computeBoundingBox();
+  const p = geo.attributes.position, { min, max } = geo.boundingBox, uv = new Float32Array(p.count * 2);
+  for (let i = 0; i < p.count; i++) {
+    uv[i * 2] = (p.getX(i) - min.x) / (max.x - min.x);
+    uv[i * 2 + 1] = (p.getY(i) - min.y) / (max.y - min.y);
+  }
+  geo.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+  return geo;
+}
+// Azul arriba y crema abajo. El cambio cae justo en la mitad de las UV del cuerpo, debajo de la costura
+function texturaDelCuerpo() {
+  const c = document.createElement('canvas'); c.width = c.height = 1024;
+  const g = c.getContext('2d');
+  g.fillStyle = AZUL; g.fillRect(0, 0, 1024, 512); g.fillStyle = CREMA; g.fillRect(0, 512, 1024, 512);
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t;
+}
+function materialesParaBlender() {
+  const mate = datos => new THREE.MeshStandardMaterial({ roughness: .62, ...datos });
+  const m = {
+    Cuerpo: mate({ map: texturaDelCuerpo() }), Azul: mate({ color: AZUL }), Crema: mate({ color: CREMA }), Costura: costura.material.clone(),
+    Ojo: matOjo.clone(), Brillo: mate({ color: '#ffffff', roughness: .3 }), Boca: matTinta.clone(), Emblema: emblema.material.clone(),
+    Mejilla: mate({ color: ROSA, map: texRubor, transparent: true, opacity: matRubor.opacity }),
+  };
+  for (const [nombre, material] of Object.entries(m)) material.name = nombre;
+  return m;
+}
+// Copia una malla y la cuelga de su padre. El origen y el giro los pone eje; la escala queda aplicada a la geometría
+function piezaParaBlender(nombre, malla, material, padre, eje = malla, geo = malla.geometry.clone()) {
+  const m = new THREE.Mesh(geo, material); m.name = nombre;
+  eje.matrixWorld.decompose(m.position, m.quaternion, new THREE.Vector3());
+  m.updateMatrixWorld();
+  geo.applyMatrix4(m.matrixWorld.clone().invert().multiply(malla.matrixWorld));
+  geo.deleteAttribute('color');   // el color va en el material
+  const uv = geo.attributes.uv;   // en los polos de la cápsula three.js se sale medio segmento
+  for (let i = 0; i < uv.count; i++) uv.setX(i, THREE.MathUtils.clamp(uv.getX(i), 0, 1));
+  padre.attach(m); m.scale.setScalar(1);
+  return m;
+}
+function copiaParaBlender() {
+  // El siguiente fotograma vuelve a poner la pose que tenía
+  colocarCuerpo(REPOSO); colocarCara(CARA, SIN_MIRADA, SIN_VOZ, 0, 0);
+  raiz.updateMatrixWorld(true);
+  const M = materialesParaBlender(), copia = new THREE.Group(); copia.name = 'Pastilla';
+  const mallaDe = g => bases.find(b => { let p = b; while (p && p !== g) p = p.parent; return p; });
+  // Mira hacia +Z: su izquierda son las X positivas. Con _L y _R, Blender sabe hacer simetría
+  const lados = ['_R', '_L'];
+  const cuerpo = piezaParaBlender('Cuerpo', bases[0], M.Cuerpo, copia);
+  piezaParaBlender('Costura', costura, M.Costura, cuerpo);
+  const extremidad = (nombre, material, padre) => (g, i) => {
+    const malla = mallaDe(g);
+    piezaParaBlender(nombre + lados[i], malla, material, padre, g, malla.geometry.userData.conUV.clone());
+  };
+  brazos.forEach(extremidad('Brazo', M.Azul, cuerpo));
+  piernas.forEach(extremidad('Pierna', M.Crema, copia));
+  ojos.forEach(({ bola }, i) => {
+    const [negro, grande, pequeno] = bola.children, ojo = piezaParaBlender('Ojo' + lados[i], negro, M.Ojo, cuerpo);
+    piezaParaBlender('Brillo_grande' + lados[i], grande, M.Brillo, ojo);
+    piezaParaBlender('Brillo_pequeno' + lados[i], pequeno, M.Brillo, ojo);
+  });
+  mejillas.forEach((g, i) => piezaParaBlender('Mejilla' + lados[i], g.children[0], M.Mejilla, cuerpo));
+  piezaParaBlender('Boca', bocaMalla, M.Boca, cuerpo, boca, uvDeFrente(bocaMalla.geometry.clone()));
+  piezaParaBlender('Emblema_M', emblema, M.Emblema, cuerpo, emblema, uvDeFrente(emblema.geometry.clone()));
+  return copia;
+}
+const exportarBlender = async () => new GLTFExporter().parseAsync(copiaParaBlender(), { binary: true, trs: true });
+
+const botonBlender = document.getElementById('blender');
+botonBlender.onclick = async () => {
+  const texto = botonBlender.textContent;
+  botonBlender.disabled = true; botonBlender.textContent = 'Exportando…';
+  try {
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([await exportarBlender()], { type: 'model/gltf-binary' }));
+    a.download = 'medime-pastilla.glb';
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 10_000);
+  } finally { botonBlender.disabled = false; botonBlender.textContent = texto; }
+};
+
 // ---------- Bucle ----------
 const reloj = new THREE.Timer();
 const ladeo = { v: 0 }, parp = { v: 0 }, mira = new THREE.Vector2(), sacada = new THREE.Vector2(), cab = new THREE.Vector3();
-let proximoParpadeo = 2.5, proximaSacada = 1.5, proximaInclinacion = 4, acumulado = 0, temblor = 0;
-const antes = { sy: 1, y: 0, ry: 0, rz: 0 };
+let proximoParpadeo = 2.5, proximaSacada = 1.5, proximaInclinacion = 4;
 
 function animar(ms) {
   reloj.update(ms);
   const dt = Math.min(reloj.getDelta(), .05), t = reloj.getElapsed();
-  U2.uTiempo.value = t;
-  // Plastilina: la postura se actualiza a 12 imágenes por segundo, como la animación fotograma a fotograma
-  acumulado += dt;
-  const congelar = modo === 'plastilina' && acumulado < 1 / 12, dtPose = acumulado;
-  if (!congelar) { acumulado = 0; if (modo === 'plastilina') U2.uSemilla.value += .12; }
-  // Gominola: tiembla más cuanto más brusco ha sido el movimiento, y se calma poco a poco
-  const cambio = Math.abs(E.sy - antes.sy) + Math.abs(E.y - antes.y) * .5 + Math.abs(E.ry - antes.ry) * .3 + Math.abs(E.rz - antes.rz);
-  temblor = Math.max(Math.min(cambio / Math.max(dt, 1e-3) * .006, .018), temblor * Math.exp(-dt * 2.5));
-  Object.assign(antes, { sy: E.sy, y: E.y, ry: E.ry, rz: E.rz });
-  U2.uTemblor.value = temblor;
 
   proximoParpadeo -= dt;
   if (proximoParpadeo < 0) {
@@ -1073,20 +1141,10 @@ function animar(ms) {
   proximaSacada -= dt;
   if (proximaSacada < 0) { proximaSacada = 1.2 + Math.random() * 2.8; sacada.set((Math.random() - .5) * .5, (Math.random() - .5) * .3); }
 
-  if (!congelar) {
   // Cuerpo
   const resp = Math.sin(t * 2.1 / Math.sqrt(E.respira)) * .012 * E.respira;
-  raiz.position.set(E.x, E.y, 0);
+  colocarCuerpo(E, resp, ladeo.v + Math.sin(t * 1.3) * .012);
   sol.target.position.set(E.x, 1.1, 0); sol.position.set(E.x + 1.2, 6.5, 5);
-  raiz.rotation.y = E.ry;
-  raiz.scale.setScalar(Math.max(E.esc, .001));
-  pivote.rotation.set(E.rx, 0, E.rz + ladeo.v + Math.sin(t * 1.3) * .012);
-  const ex = modo === 'hinchable' ? 1.8 : 1, sxE = 1 + (E.sx - 1) * ex, syE = 1 + (E.sy - 1) * ex;
-  pivote.scale.set(sxE * (1 - resp * .5), syE * (1 + resp), sxE * (1 - resp * .5));
-  brazos[0].rotation.set(E.brazoIzX + .22, 0, -(.3 + E.brazoIz));
-  brazos[1].rotation.set(E.brazoDeX + .22, 0, .3 + E.brazoDe);
-  piernas[0].position.y = ALTO_CADERA + E.piernaIz; piernas[0].rotation.x = -E.piernaIz * 1.6;
-  piernas[1].position.y = ALTO_CADERA + E.piernaDe; piernas[1].rotation.x = -E.piernaDe * 1.6;
 
   const s = 1 - Math.min(E.y / 2.5, .6);
   sombra.position.set(E.x, .002, 0);
@@ -1100,36 +1158,13 @@ function animar(ms) {
     mx = THREE.MathUtils.clamp((raton.x - cab.x) * 2.5, -1, 1);
     my = THREE.MathUtils.clamp((raton.y - cab.y) * 2.5, -1, 1);
   }
-  const k = Math.min(1, dtPose * 14);
+  const k = Math.min(1, dt * 14);
   mira.x += (mx - mira.x) * k; mira.y += (my - mira.y) * k;
 
   // Cara
-  const d = desfase(), ox = mira.x * .06, oy = mira.y * .045;
-  for (const o of ojos) {
-    sobreSuperficie(o.g, o.lado * .24 + ox, .275 + oy, d + .025);
-    const fe = THREE.MathUtils.clamp(o.lado < 0 ? C.felizL : C.felizR, 0, 1);
-    const ce = THREE.MathUtils.clamp(C.cerrado, 0, 1), am = THREE.MathUtils.clamp(C.amor, 0, 1);
-    const visible = 1 - Math.max(fe, ce, am);
-    const abre = Math.max(C.abre * (1 - parp.v), .08);
-    o.bola.scale.set(C.ojoTam * visible + .001, C.ojoTam * visible * abre + .001, C.ojoTam * visible + .001);
-    o.bola.position.set(mira.x * .012, mira.y * .012, 0);
-    o.feliz.scale.setScalar(fe + .001); o.feliz.visible = fe > .01;
-    o.cerrado.scale.setScalar(ce * (1 - fe) + .001); o.cerrado.visible = ce > .01;
-    o.corazon.scale.setScalar(1.25 * am * (1 + .08 * Math.sin(t * 9)) + .001); o.corazon.visible = am > .01;
-  }
   moverBocaAlHablar(dt);
-  sobreSuperficie(boca, ox * .8, .158 + oy * .8, d - .01);
-  rehacerBoca();
-  for (const m of mejillas) {
-    sobreSuperficie(m, m.userData.lado * .31 + ox * .7, .165 + oy * .7, d + .004);
-    m.scale.setScalar(.8 + .3 * Math.min(C.rubor, 1.5));
-  }
-  matRubor.opacity = .85 * Math.min(C.rubor, 1);
-  PLANOS.get(matRubor).opacity = Math.min(C.rubor * 1.4, 1);
-
-  }
-
-  if (modo === 'capsula') simularBolitas(dt);
+  colocarCara(C, mira, habla, parp.v, Math.sin(t * 9));
+  if (modo === 'piel' || modo === 'cutis') colocarContacto();
 
   // Logo
   planoLogo.constant = logo.position.x - ANCHO_LOGO / 2 - .05 + (ANCHO_LOGO + .1) * logoEstado.v;
@@ -1149,8 +1184,19 @@ function animar(ms) {
 }
 renderer.setAnimationLoop(animar);
 
-window.medi = { decirFrase, decirTexto, habla, hacer, expresion, aplicarModo, E, C, camara, controles, escena, renderer, capas, contraluz };
-hacer('entrada');
+window.medi = { decirFrase, decirTexto, habla, hacer, expresion, aplicarModo, exportarBlender, bases, contacto: CONTACTO, E, C, camara, controles, escena, renderer, contraluz, sol, relleno, rebote };
+
+// Se abre con la cápsula. El personaje no se ve hasta que está lista, para que no asome antes otro aspecto
+async function empezar() {
+  raiz.visible = false;
+  try { await aplicarModo('capsula'); } catch (e) {
+    console.warn(e);
+    document.querySelector('#materiales [data-clave=suave]').click();
+  }
+  raiz.visible = true;
+  hacer('entrada');
+}
+window.medi.listo = empezar();
 </script>
 </body>
 </html>
