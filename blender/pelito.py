@@ -24,10 +24,10 @@ t.TROZO = .5
 
 
 # ---------- Textura ----------
-def pelos(n=768, cuantos=15000):
+def pelos(n=768, cuantos=15000, mechones=1):
     """Alfa: la altura de cada pelo, en forma de cono. Color: cada pelo es un poco más claro o más oscuro que los demás."""
     x, y = t.AZAR.random(cuantos) * n, t.AZAR.random(cuantos) * n
-    mechon = t.normalizar(t.desenfocar(t.AZAR.normal(size=(n, n)), 13))
+    mechon = t.normalizar(t.desenfocar(t.AZAR.normal(size=(n, n)), 13)) * mechones
     xi, yi = x.astype(int), y.astype(int)
     alto = np.clip(.78 + .13 * mechon[yi, xi] + t.AZAR.uniform(-.2, .16, cuantos), .3, 1)
     tono = np.clip(.93 + .022 * mechon[yi, xi] + t.AZAR.normal(0, .03, cuantos), .8, 1)

@@ -95,25 +95,27 @@ const envEstudio = (() => {
   ventana(9, 9, 2.5, new THREE.Vector3(0, 14, 0));     // cenital
   return pmrem.fromScene(e, .02).texture;
 })();
-// Para la cápsula: pocas luces, grandes y de esquinas redondas, porque en la gelatina brillante se ven reflejadas tal cual.
-// Una ventana ancha arriba y una tira larga a un lado, el reflejo típico de una cápsula
-const envCapsula = (() => {
+// Para los acabados brillantes: pocas luces y grandes, porque se ven reflejadas tal cual.
+// Cada una: ancho, alto, brillo, posición y lo redondas que son las esquinas. fondo: cuánto alumbra lo demás; con menos, las luces destacan más
+function estudioDeReflejos(luces, fondo = 1) {
   const e = new THREE.Scene();
   const cielo = new THREE.SphereGeometry(20, 32, 24), p = cielo.attributes.position, col = new Float32Array(p.count * 3);
   const suelo = new THREE.Color('#e6e1e1'), alto = new THREE.Color('#e9edf7'), c = new THREE.Color();
-  for (let i = 0; i < p.count; i++) c.lerpColors(suelo, alto, THREE.MathUtils.smoothstep(p.getY(i), -14, 12)).toArray(col, i * 3);
+  for (let i = 0; i < p.count; i++) c.lerpColors(suelo, alto, THREE.MathUtils.smoothstep(p.getY(i), -14, 12)).multiplyScalar(fondo).toArray(col, i * 3);
   cielo.setAttribute('color', new THREE.BufferAttribute(col, 3));
   e.add(new THREE.Mesh(cielo, new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.BackSide })));
-  const luz = (an, al, brillo, x, y, z) => {
-    const r = Math.min(an, al) / 2 * .95, s = new THREE.Shape().moveTo(an / 2, al / 2 - r);
+  for (const [an, al, brillo, x, y, z, redondez] of luces) {
+    const r = Math.min(an, al) / 2 * redondez, s = new THREE.Shape().moveTo(an / 2, al / 2 - r);
     for (const [sx, sy, a] of [[1, 1, 0], [-1, 1, 1], [-1, -1, 2], [1, -1, 3]]) s.absarc(sx * (an / 2 - r), sy * (al / 2 - r), r, a * Math.PI / 2, (a + 1) * Math.PI / 2);
     const m = new THREE.Mesh(new THREE.ShapeGeometry(s, 16), new THREE.MeshBasicMaterial({ color: new THREE.Color('#ffffff').multiplyScalar(brillo), side: THREE.DoubleSide }));
     m.position.set(x, y, z); m.lookAt(0, 0, 0); e.add(m);
-  };
-  luz(9, 5, 9, -6, 9.5, 7);
-  luz(1.7, 13, 6, 11, 2.5, 5);
+  }
   return pmrem.fromScene(e, .012).texture;
-})();
+}
+// Una ventana ancha arriba y una tira larga a un lado, el reflejo típico de una cápsula
+const envCapsula = estudioDeReflejos([[9, 5, 9, -6, 9.5, 7, .95], [1.7, 13, 6, 11, 2.5, 5, .95]]);
+// Un ventanal alto y de bordes rectos a la izquierda, y otro más tenue a la derecha, con una luz suave detrás para la espalda: el brillo del plástico esmaltado
+const envEsmalte = estudioDeReflejos([[9, 15, 34, -10.5, 6.5, 5.5, .25], [2.2, 15, 12, 12, 3, 1, .3], [12, 12, 1.5, 3, 2, -13, .6]], .6);
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFShadowMap;
 const sol = new THREE.DirectionalLight('#fff6ec', 1.5); sol.position.set(2.5, 5, 4); escena.add(sol, sol.target);
@@ -164,6 +166,7 @@ function parte(geo, colorDe, padre) {
 
 // ---------- Cuerpo: la cápsula ----------
 const RAD = .62, MED = .28, PZ = .9;   // radio, media longitud de la parte recta, aplastado de delante a atrás
+const SILUETA = { rad: RAD, med: MED, pz: PZ };   // la de la mayoría de los aspectos; alguno trae la suya
 const azul = new THREE.Color(AZUL), crema = new THREE.Color(CREMA);
 const raiz = new THREE.Group(); escena.add(raiz);
 const pivote = new THREE.Group(); pivote.position.y = .11; raiz.add(pivote);      // aplastar y balancearse desde abajo
@@ -212,8 +215,9 @@ const geoBrazo = tornear([[.0001, -.54], [.035, -.535], [.065, -.52], [.088, -.4
     p.setZ(i, z);
   });
 // Los hombros salen por debajo de la costura, para que no la atraviesen
+const HOMBRO = -.03;   // respecto al radio del cuerpo
 const brazos = [-1, 1].map(lado => {
-  const g = new THREE.Group(); g.position.set(lado * (RAD - .03), -.1, 0); torso.add(g);
+  const g = new THREE.Group(); g.position.set(lado * (RAD + HOMBRO), -.1, 0); torso.add(g);
   const forma = new THREE.Group(); forma.scale.set(1.12, .68, 1.12); g.add(forma);
   parte(geoBrazo.clone(), (x, y, z, c) => c.copy(azul), forma); return g;
 });
@@ -234,10 +238,11 @@ const piernas = [-1, 1].map(lado => {
 const Z = new THREE.Vector3(0, 0, 1), nTmp = new THREE.Vector3();
 // Coloca un objeto sobre la superficie de la cápsula, mirando hacia fuera
 function sobreSuperficie(obj, x, y, extra) {
-  const yc = THREE.MathUtils.clamp(y, -MED, MED), dy = y - yc;
-  const r = Math.sqrt(Math.max(RAD * RAD - dy * dy, 1e-4)), zz = Math.sqrt(Math.max(r * r - x * x, 1e-4));
-  nTmp.set(x, dy, zz / PZ).normalize();
-  obj.position.set(x, y, zz * PZ).addScaledVector(nTmp, extra);
+  const { rad, med, pz } = silueta();
+  const yc = THREE.MathUtils.clamp(y, -med, med), dy = y - yc;
+  const r = Math.sqrt(Math.max(rad * rad - dy * dy, 1e-4)), zz = Math.sqrt(Math.max(r * r - x * x, 1e-4));
+  nTmp.set(x, dy, zz / pz).normalize();
+  obj.position.set(x, y, zz * pz).addScaledVector(nTmp, extra);
   obj.quaternion.setFromUnitVectors(Z, nTmp);
 }
 // Punto de la superficie a una altura y un ángulo alrededor del cuerpo, separado h por fuera
@@ -248,6 +253,11 @@ function puntoDelCuerpo(ang, y, h, p) {
 }
 
 const matOjo = new THREE.MeshPhysicalMaterial({ color: '#1b1420', roughness: .12, clearcoat: 1 });
+// Sin la parte de atrás, que va metida en el cuerpo: en la cúpula de cristal se vería desde la espalda
+matOjo.onBeforeCompile = sh => {
+  sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying float vDelante;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvDelante = position.z;');
+  sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vDelante;').replace('void main() {', 'void main() {\n  if ( vDelante < - .004 ) discard;');
+};
 const matBlanco = new THREE.MeshBasicMaterial({ color: '#ffffff' });
 const matTinta = new THREE.MeshStandardMaterial({ color: TINTA, roughness: .5 });
 const geoCorazon = (() => {
@@ -262,7 +272,7 @@ const matCorazon = new THREE.MeshPhysicalMaterial({ color: '#ff3d6e', roughness:
 // La lente del ojo tiene el centro metido en el cuerpo: solo asoma la parte delantera y no queda hueco por debajo
 const OJO_R = .094, OJO_Z = .0705, OJO_HUNDIDO = .032;
 const ojos = [-1, 1].map(lado => {
-  const g = new THREE.Group(); torso.add(g);
+  const g = new THREE.Group(); g.userData.parte = 'ojo'; torso.add(g);
   const bola = new THREE.Group(); g.add(bola);
   const negro = new THREE.Mesh(new THREE.SphereGeometry(OJO_R, 40, 24), matOjo); negro.scale.z = OJO_Z / OJO_R; bola.add(negro);
   // Un brillo grande arriba hacia dentro y otro pequeño abajo hacia fuera, pegados a la lente
@@ -308,12 +318,13 @@ function rehacerBoca(cara, voz) {
 }
 
 // Coloretes difuminados
-const texRubor = (() => {
-  const c = document.createElement('canvas'); c.width = c.height = 64;
-  const g = c.getContext('2d'), gr = g.createRadialGradient(32, 32, 0, 32, 32, 32);
-  gr.addColorStop(0, 'rgba(255,255,255,1)'); gr.addColorStop(.55, 'rgba(255,255,255,.6)'); gr.addColorStop(1, 'rgba(255,255,255,0)');
-  g.fillStyle = gr; g.fillRect(0, 0, 64, 64); return new THREE.CanvasTexture(c);
-})();
+function manchaRedonda(paradas) {
+  const c = document.createElement('canvas'); c.width = c.height = 128;
+  const g = c.getContext('2d'), gr = g.createRadialGradient(64, 64, 0, 64, 64, 64);
+  for (const [donde, alfa] of paradas) gr.addColorStop(donde, `rgba(255,255,255,${alfa})`);
+  g.fillStyle = gr; g.fillRect(0, 0, 128, 128); return new THREE.CanvasTexture(c);
+}
+const texRubor = manchaRedonda([[0, 1], [.55, .6], [1, 0]]), texRuborNitido = manchaRedonda([[0, .9], [.7, .9], [.76, 0]]);
 const matRubor = new THREE.MeshBasicMaterial({ color: ROSA, map: texRubor, transparent: true, depthWrite: false });
 const mejillas = [-1, 1].map(lado => {
   const g = new THREE.Group(), geo = new THREE.PlaneGeometry(.19, .11, 16, 8), q = geo.attributes.position;
@@ -380,6 +391,8 @@ const LUCES = {
   suave: { entorno: envEstudio, ambiente: .8, sol: 1.5, relleno: .55, contraluz: 0, rebote: false, sombras: true },
   pelito: { entorno: envEstudio, ambiente: .62, sol: 2, relleno: .3, contraluz: 2, rebote: true, sombras: false },
   capsula: { entorno: envCapsula, ambiente: 1.1, sol: 0, relleno: 0, contraluz: 0, rebote: false, sombras: false },
+  fieltro: { entorno: envCapsula, ambiente: 1, sol: .7, relleno: .2, contraluz: 1, rebote: true, sombras: false },
+  esmalte: { entorno: envEsmalte, ambiente: .9, sol: 0, relleno: 0, contraluz: 0, rebote: false, sombras: false },
 };
 let modo = 'suave';
 function iluminar(l) {
@@ -393,18 +406,27 @@ async function aplicarModo(n) {
   if (TELAS[n]) await (TELAS[n].carga ??= cargarTela(TELAS[n]));
   if (modo !== n) return;   // mientras cargaba se ha elegido otro
   iluminar(LUCES[n]);
+  matRubor.map = rasgos().rubor;
   mostrarPiezas();
 }
 
 // ---------- Telas hechas en Blender ----------
-// Los scripts de blender/ hacen las piezas de pelito y de cápsula. Aquí se cuelgan al lado de las originales, y según el aspecto se ven
+// Los scripts de blender/ hacen las piezas de pelito, de cápsula, de fieltro y de esmalte. Aquí se cuelgan al lado de las originales, y según el aspecto se ven
 // unas u otras: la cara y los gestos siguen siendo los mismos. Van en un .js en base64 porque un archivo abierto sin servidor no puede leer un .glb
 const casillaEmblema = document.getElementById('emblema');
-// boca: cuánto se separa la boca del cuerpo, para que no la tape el pelo
+// boca y ojos: cuánto se separan del cuerpo, para que no los tape el pelo ni el cristal; tamOjo, altoMejilla, tamMejilla y rubor: otros rasgos de la cara
+// silueta: el radio, la media longitud recta y el aplastado del cuerpo, si no son los de siempre
+// brazos: hasta dónde se levantan, y cuánto se adelantan y se separan al hacerlo, para que las manos no choquen con la cúpula ni con las orejas
+const CARA_DE_SERIE = { ojos: 0, boca: -.012, tamOjo: 1, altoMejilla: .165, tamMejilla: 1, rubor: texRubor };
+const SIN_TOPE = { tope: Math.PI, adelante: 0, fuera: 0 };
 const TELAS = {
   pelito: { archivo: 'pelito.js', variable: 'PELITO', boca: -.004, piezas: [] },
   capsula: { archivo: 'capsula.js', variable: 'CAPSULA', piezas: [] },
+  fieltro: { archivo: 'fieltro.js', variable: 'FIELTRO', ojos: .026, boca: -.004, brazos: { tope: 2.42, adelante: .5, fuera: .04 }, piezas: [] },
+  esmalte: { archivo: 'esmalte.js', variable: 'ESMALTE', silueta: { rad: .53, med: .44, pz: .97 }, tamOjo: 1.14, altoMejilla: .128, tamMejilla: .8, rubor: texRuborNitido, piezas: [] },
 };
+function rasgos() { return { ...CARA_DE_SERIE, ...TELAS[modo] }; }
+function silueta() { return TELAS[modo]?.silueta ?? SILUETA; }
 function leerScript(src) {
   return new Promise((ok, mal) => {
     const s = document.createElement('script'); s.src = src; s.onload = ok; s.onerror = () => mal(new Error('No se ha podido leer ' + src));
@@ -438,10 +460,85 @@ function difuminarPelo(material) {
   };
   material.customProgramCacheKey = () => 'pelo';
 }
-function colgarTela(pieza, sitio) {
-  // La cara la pone la página: del cuerpo de Blender solo se queda la tela
+// La cúpula de fieltro.py. El cristal se ve más en los bordes y en los reflejos que de frente, y el fondo brilla más en el centro:
+// las dos cosas dependen de desde dónde se mira, y eso no cabe en el archivo
+const pulso = { value: 0 };
+const CUPULA = {
+  // Encima del fondo solo se suma el reflejo, sin el velo blanco de un material corriente
+  Cristal: ['#include <opaque_fragment>', `
+    float canto = 1.0 - abs( dot( normal, normalize( vViewPosition ) ) );
+    float borde = .85 * pow( canto, 2.6 );
+    vec3 colorBorde = mix( vec3( .02, .62, .74 ), vec3( .6, .97, 1.0 ), smoothstep( .72, .98, canto ) );
+    diffuseColor.a = clamp( borde + dot( totalSpecular, vec3( .33 ) ) * 1.3, .001, .96 );
+    outgoingLight = ( colorBorde * borde + totalSpecular * 1.3 ) / diffuseColor.a;
+    #include <opaque_fragment>`],
+  Ceja: ['#include <opaque_fragment>', `
+    float canto = 1.0 - abs( dot( normal, normalize( vViewPosition ) ) );
+    float cuerpo = .38 + .5 * smoothstep( .3, .9, canto );
+    diffuseColor.a = clamp( cuerpo + dot( totalSpecular, vec3( .33 ) ) * 2.0, .001, .97 );
+    outgoingLight = ( mix( vec3( .3, .92, 1.0 ), vec3( .0, .2, .42 ), smoothstep( .35, .95, canto ) ) * cuerpo + totalSpecular * 2.0 ) / diffuseColor.a;
+    #include <opaque_fragment>`],
+  Fondo_cupula: ['#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+    float deFrente = abs( dot( normalize( vNormal ), normalize( vViewPosition ) ) );
+    totalEmissiveRadiance *= mix( vec3( .5, .72, .86 ), vec3( 1.0, 1.06, 1.04 ), smoothstep( .25, 1.0, deFrente ) );`],
+  Chispa: ['#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+    totalEmissiveRadiance *= 1.1 + .25 * sin( uReloj * 2.2 + dot( vSitio, vec3( 31.0, 47.0, 23.0 ) ) );`],
+};
+function prepararCupula(m) {
+  const nombre = m.material?.name.replace(/^(Chispa|Ceja)_.*/, '$1');
+  if (!CUPULA[nombre]) return;
+  const [donde, codigo] = CUPULA[nombre];
+  if (m.material.transparent) { m.renderOrder = -1; m.material.depthWrite = false; }   // los coloretes, encima
+  m.material.onBeforeCompile = sh => {
+    sh.uniforms.uReloj = pulso;
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vSitio;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvSitio = position;');
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vSitio; uniform float uReloj;').replace(donde, codigo);
+  };
+  m.material.customProgramCacheKey = () => 'cupula' + nombre;
+}
+// Las piezas de la cúpula que se mueven: las chispas flotan despacio y las cejas acompañan a la expresión
+const cupula = { chispas: [], cejas: [] };
+// Un resplandor alrededor de cada chispa; en las rayas, varios seguidos
+function resplandor(chispas) {
+  const sitios = new Map();
+  chispas.traverse(m => {
+    const p = m.geometry?.attributes.position;
+    for (let i = 0; i < (p?.count ?? 0); i++) sitios.set([p.getX(i), p.getY(i), p.getZ(i)].map(v => Math.round(v * 60)).join(), new THREE.Vector3().fromBufferAttribute(p, i));
+  });
+  const c = document.createElement('canvas'); c.width = c.height = 64;
+  const g = c.getContext('2d'), d = g.createRadialGradient(32, 32, 0, 32, 32, 32);
+  d.addColorStop(0, 'rgba(190,255,255,.75)'); d.addColorStop(.3, 'rgba(120,240,255,.25)'); d.addColorStop(1, 'rgba(90,220,255,0)');
+  g.fillStyle = d; g.fillRect(0, 0, 64, 64);
+  const halos = new THREE.Points(new THREE.BufferGeometry().setFromPoints([...sitios.values()]),
+    new THREE.PointsMaterial({ map: new THREE.CanvasTexture(c), size: .045, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }));
+  halos.renderOrder = -2;   // detrás del cristal
+  return halos;
+}
+function apuntarCupula(pieza) {
+  const chispas = pieza.getObjectByName('Chispas');
+  if (!chispas) return;
+  chispas.add(resplandor(chispas));
+  cupula.chispas.push(chispas);
+  cupula.cejas.push({ g: pieza.getObjectByName('Ceja_L'), lado: 1 }, { g: pieza.getObjectByName('Ceja_R'), lado: -1 });
+}
+function moverChispas(t) {
+  pulso.value = t;
+  for (const c of cupula.chispas) c.rotation.y = t * .07;
+}
+function colocarCejas(cara, ox, oy) {
+  for (const { g, lado } of cupula.cejas) {
+    sobreSuperficie(g, lado * .25 + ox, .425 + oy + (cara.ojoTam - 1) * .16 + cara.cejaSube, .006);
+    g.rotateZ(lado * cara.ceja);
+  }
+}
+// La cara la pone la página: del cuerpo de Blender solo se queda la tela
+function quitarCara(pieza) {
   for (const h of [...pieza.children]) if (/^(Ojo|Boca|Mejilla)/.test(h.name)) h.removeFromParent();
-  pieza.traverse(prepararPelo);
+}
+function colgarTela(pieza, sitio) {
+  quitarCara(pieza);
+  for (const preparar of [prepararPelo, prepararCupula]) pieza.traverse(preparar);
+  apuntarCupula(pieza);
   pieza.visible = false;   // la enseña mostrarPiezas, si al acabar de cargar sigue siendo el aspecto elegido
   sitio.add(pieza);
   if (sitio !== torso) {   // el origen ya es la articulación, y la escala la trae aplicada
@@ -461,18 +558,19 @@ construirEmblema();
 // ---------- Estado ----------
 const REPOSO = { x: 0, y: 0, ry: 0, rz: 0, rx: 0, esc: 1, sx: 1, sy: 1, brazoIz: 0, brazoDe: 0, brazoIzX: 0, brazoDeX: 0, piernaIz: 0, piernaDe: 0, respira: 1 };
 const E = { ...REPOSO };
-const CARA = { abre: 1, felizL: 0, felizR: 0, cerrado: 0, ojoTam: 1, amor: 0, bocaW: .34, bocaCurva: .55, bocaAbre: 0, bocaRedonda: 0, bocaSesgo: 0, lengua: 0, rubor: .8, miraX: 0, miraY: 0 };
+// ceja: cuánto se inclina hacia dentro (positivo, de pillo o enfado; negativo, de pena); cejaSube: cuánto se levanta
+const CARA = { ceja: .12, cejaSube: 0, abre: 1, felizL: 0, felizR: 0, cerrado: 0, ojoTam: 1, amor: 0, bocaW: .34, bocaCurva: .55, bocaAbre: 0, bocaRedonda: 0, bocaSesgo: 0, lengua: 0, rubor: .8, miraX: 0, miraY: 0 };
 const C = { ...CARA };
 const EXPRESIONES = {
   neutral: {},
-  contenta: { bocaW: .4, bocaCurva: .9, bocaAbre: .18, lengua: .6, rubor: 1 },
-  risa: { felizL: 1, felizR: 1, bocaW: .42, bocaCurva: 1, bocaAbre: .8, lengua: 1, rubor: 1.2 },
-  sorpresa: { ojoTam: 1.35, bocaW: .2, bocaCurva: 0, bocaAbre: .55, bocaRedonda: 1, rubor: .4 },
-  triste: { ojoTam: .92, bocaW: .3, bocaCurva: -.6, rubor: .3, miraY: -.6 },
-  preocupada: { ojoTam: 1.1, bocaW: .28, bocaCurva: -.3, bocaSesgo: .5, bocaAbre: .05, rubor: .5, miraX: .4 },
-  picara: { felizR: 1, bocaW: .34, bocaCurva: .7, bocaSesgo: .8, rubor: 1, miraX: .3 },
-  sueno: { cerrado: 1, bocaW: .2, bocaCurva: .1, bocaAbre: .14, bocaRedonda: .6, rubor: .5 },
-  enamorada: { amor: 1, bocaW: .42, bocaCurva: .9, bocaAbre: .25, lengua: .4, rubor: 1.4 },
+  contenta: { ceja: -.05, cejaSube: .02, bocaW: .4, bocaCurva: .9, bocaAbre: .18, lengua: .6, rubor: 1 },
+  risa: { ceja: -.08, cejaSube: .03, felizL: 1, felizR: 1, bocaW: .42, bocaCurva: 1, bocaAbre: .8, lengua: 1, rubor: 1.2 },
+  sorpresa: { ceja: -.1, cejaSube: .03, ojoTam: 1.35, bocaW: .2, bocaCurva: 0, bocaAbre: .55, bocaRedonda: 1, rubor: .4 },
+  triste: { ceja: -.42, ojoTam: .92, bocaW: .3, bocaCurva: -.6, rubor: .3, miraY: -.6 },
+  preocupada: { ceja: -.32, cejaSube: .01, ojoTam: 1.1, bocaW: .28, bocaCurva: -.3, bocaSesgo: .5, bocaAbre: .05, rubor: .5, miraX: .4 },
+  picara: { ceja: .34, cejaSube: -.01, felizR: 1, bocaW: .34, bocaCurva: .7, bocaSesgo: .8, rubor: 1, miraX: .3 },
+  sueno: { ceja: -.12, cejaSube: -.02, cerrado: 1, bocaW: .2, bocaCurva: .1, bocaAbre: .14, bocaRedonda: .6, rubor: .5 },
+  enamorada: { ceja: -.15, cejaSube: .04, amor: 1, bocaW: .42, bocaCurva: .9, bocaAbre: .25, lengua: .4, rubor: 1.4 },
 };
 let exprBase = 'neutral';
 function expresion(nombre, dur = .35) {
@@ -763,7 +861,7 @@ function moverBocaAlHablar(dt) {
 // ---------- Panel ----------
 const NOMBRES_EXPR = { neutral: 'Neutral', contenta: 'Contenta', risa: 'Risa', sorpresa: 'Sorpresa', triste: 'Triste', preocupada: 'Preocupada', picara: 'Pícara', sueno: 'Sueño', enamorada: 'Enamorada' };
 const NOMBRES_GESTOS = { entrada: 'Entrada (como el vídeo)', saludar: 'Saludar', saltar: 'Saltar', bailar: 'Bailar', celebrar: 'Celebrar', si: 'Decir sí', no: 'Decir no', caminar: 'Caminar', susto: 'Susto', dormirse: 'Dormirse', toma: '¡Toma hecha!' };
-const NOMBRES_MODO = { capsula: 'Cápsula', suave: '3D mate', pelito: 'Pelito' };
+const NOMBRES_MODO = { capsula: 'Cápsula', esmalte: 'Esmalte', fieltro: 'Cristal y fieltro', suave: '3D mate', pelito: 'Pelito' };
 function botones(id, nombres, alPulsar, marcar) {
   const caja = document.getElementById(id);
   for (const [clave, texto] of Object.entries(nombres)) {
@@ -827,37 +925,45 @@ renderer.domElement.addEventListener('pointerup', e => {
 });
 
 // ---------- Pose ----------
+function girarBrazo(g, lado, alzado, paso) {
+  const { tope, adelante, fuera } = TELAS[modo]?.brazos ?? SIN_TOPE, alto = THREE.MathUtils.smoothstep(alzado, .8, 1.8);
+  g.position.x = lado * (silueta().rad + HOMBRO + fuera * alto);
+  g.rotation.set(paso + .22 + adelante * alto, 0, lado * Math.min(.3 + alzado, tope));
+}
 // Coloca el cuerpo según el estado; resp y vaiven son la respiración y el balanceo de este momento
 function colocarCuerpo(e, resp = 0, vaiven = 0) {
   raiz.position.set(e.x, e.y, 0);
   raiz.rotation.y = e.ry;
+  torso.position.y = silueta().rad + silueta().med;
   raiz.scale.setScalar(Math.max(e.esc, .001));
   pivote.rotation.set(e.rx, 0, e.rz + vaiven);
   pivote.scale.set(e.sx * (1 - resp * .5), e.sy * (1 + resp), e.sx * (1 - resp * .5));
-  brazos[0].rotation.set(e.brazoIzX + .22, 0, -(.3 + e.brazoIz));
-  brazos[1].rotation.set(e.brazoDeX + .22, 0, .3 + e.brazoDe);
+  girarBrazo(brazos[0], -1, e.brazoIz, e.brazoIzX);
+  girarBrazo(brazos[1], 1, e.brazoDe, e.brazoDeX);
   piernas[0].position.y = ALTO_CADERA + e.piernaIz; piernas[0].rotation.x = -e.piernaIz * 1.6;
   piernas[1].position.y = ALTO_CADERA + e.piernaDe; piernas[1].rotation.x = -e.piernaDe * 1.6;
 }
 function colocarCara(cara, mirada, voz, parpadeo, latido) {
-  const ox = mirada.x * .06, oy = mirada.y * .045;
+  const ox = mirada.x * .06, oy = mirada.y * .045, rasgo = rasgos();
   for (const o of ojos) {
-    sobreSuperficie(o.g, o.lado * .24 + ox, .275 + oy, 0);
+    sobreSuperficie(o.g, o.lado * .24 + ox, .275 + oy, rasgo.ojos); o.g.scale.setScalar(rasgo.tamOjo);
     const fe = THREE.MathUtils.clamp(o.lado < 0 ? cara.felizL : cara.felizR, 0, 1);
     const ce = THREE.MathUtils.clamp(cara.cerrado, 0, 1), am = THREE.MathUtils.clamp(cara.amor, 0, 1);
     const visible = 1 - Math.max(fe, ce, am);
     const abre = Math.max(cara.abre * (1 - parpadeo), .08);
     o.bola.scale.set(cara.ojoTam * visible + .001, cara.ojoTam * visible * abre + .001, cara.ojoTam * visible + .001);
+    o.bola.visible = visible > .01;
     o.bola.position.set(mirada.x * .012, mirada.y * .012, -OJO_HUNDIDO);
     o.feliz.scale.setScalar(fe + .001); o.feliz.visible = fe > .01;
     o.cerrado.scale.setScalar(ce * (1 - fe) + .001); o.cerrado.visible = ce > .01;
     o.corazon.scale.setScalar(1.25 * am * (1 + .08 * latido) + .001); o.corazon.visible = am > .01;
   }
-  sobreSuperficie(boca, ox * .8, .158 + oy * .8, TELAS[modo]?.boca ?? -.012);
+  colocarCejas(cara, ox, oy);
+  sobreSuperficie(boca, ox * .8, .158 + oy * .8, rasgo.boca);
   rehacerBoca(cara, voz);
   for (const m of mejillas) {
-    sobreSuperficie(m, m.userData.lado * .31 + ox * .7, .165 + oy * .7, .004);
-    m.scale.setScalar(.8 + .3 * Math.min(cara.rubor, 1.5));
+    sobreSuperficie(m, m.userData.lado * .31 + ox * .7, rasgo.altoMejilla + oy * .7, .004);
+    m.scale.setScalar((.8 + .3 * Math.min(cara.rubor, 1.5)) * rasgo.tamMejilla);
   }
   matRubor.opacity = .85 * Math.min(cara.rubor, 1);
 }
@@ -908,6 +1014,10 @@ function piezaParaBlender(nombre, malla, material, padre, eje = malla, geo = mal
   return m;
 }
 function copiaParaBlender() {
+  const puesto = modo; modo = 'suave';   // con las medidas originales, sea cual sea el aspecto
+  try { return copiarPiezas(); } finally { modo = puesto; }
+}
+function copiarPiezas() {
   // El siguiente fotograma vuelve a poner la pose que tenía
   colocarCuerpo(REPOSO); colocarCara(CARA, SIN_MIRADA, SIN_VOZ, 0, 0);
   raiz.updateMatrixWorld(true);
@@ -993,7 +1103,7 @@ function animar(ms) {
   mira.x += (mx - mira.x) * k; mira.y += (my - mira.y) * k;
 
   // Cara
-  moverBocaAlHablar(dt);
+  moverBocaAlHablar(dt); moverChispas(t);
   colocarCara(C, mira, habla, parp.v, Math.sin(t * 9));
 
   // Logo

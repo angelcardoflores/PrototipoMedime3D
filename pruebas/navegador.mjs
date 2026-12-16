@@ -45,9 +45,10 @@ export async function abrirPagina({ sin = [] } = {}) {
   await new Promise(ok => ws.addEventListener('open', ok, { once: true }));
 
   let n = 0;
-  const pendientes = new Map();
+  const pendientes = new Map(), errores = [];
   ws.addEventListener('message', e => {
     const m = JSON.parse(e.data), p = pendientes.get(m.id);
+    if (m.method === 'Runtime.exceptionThrown') errores.push(m.params.exceptionDetails.exception?.description ?? m.params.exceptionDetails.text);
     if (!p) return;
     pendientes.delete(m.id);
     m.error ? p.mal(new Error(m.error.message)) : p.ok(m.result);
@@ -65,17 +66,12 @@ export async function abrirPagina({ sin = [] } = {}) {
 
   const { targetId } = await orden('Target.createTarget', { url: `http://127.0.0.1:${servidor.address().port}/pastilla.html` });
   const { sessionId } = await orden('Target.attachToTarget', { targetId, flatten: true });
+  await orden('Runtime.enable', {}, sessionId);
   const evaluar = async expression => {
     const r = await orden('Runtime.evaluate', { expression: `(async () => { ${expression} })()`, awaitPromise: true, returnByValue: true }, sessionId);
     if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description ?? r.exceptionDetails.text);
     return r.result.value;
   };
-  const limite = Date.now() + 60_000;
-  while (!await evaluar('return !!window.medi').catch(() => false)) {
-    if (Date.now() > limite) throw new Error('La página no ha terminado de cargar (necesita conexión para three.js)');
-    await new Promise(ok => setTimeout(ok, 200));
-  }
-  await evaluar('await medi.listo');
   const cerrar = async () => {
     // Se espera a 'exit' y no a 'close': un proceso auxiliar de Chrome puede dejar abierta la salida de errores
     if (chrome.exitCode === null && chrome.signalCode === null) {
@@ -86,6 +82,15 @@ export async function abrirPagina({ sin = [] } = {}) {
     ws.close(); servidor.closeAllConnections(); servidor.close();
     await rm(perfil, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
   };
+  const cargar = async () => {
+    const limite = Date.now() + 60_000;
+    while (!await evaluar('return !!window.medi').catch(() => false)) {
+      if (errores.length || Date.now() > limite) throw new Error('La página no ha terminado de cargar: ' + (errores.join('\n') || '¿hay conexión para three.js?'));
+      await new Promise(ok => setTimeout(ok, 200));
+    }
+    await evaluar('await medi.listo');
+  };
+  try { await cargar(); } catch (e) { await cerrar(); throw e; }
   const captura = async () => Buffer.from((await orden('Page.captureScreenshot', { format: 'png' }, sessionId)).data, 'base64');
   return { evaluar, cerrar, captura };
 }

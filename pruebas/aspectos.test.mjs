@@ -8,9 +8,9 @@ before(async () => { pagina = await abrirPagina(); });
 after(() => pagina?.cerrar());
 const visibles = `const visibles = n => { let v = 0; medi.escena.traverse(o => { if (o.name === n) { let x = true; for (let p = o; p; p = p.parent) x &&= p.visible; if (x) v++; } }); return v; };`;
 
-test('se puede elegir entre cápsula, 3D mate y pelito', async () => {
+test('se puede elegir entre cápsula, esmalte, cristal y fieltro, 3D mate y pelito', async () => {
   const r = await pagina.evaluar(`return [...document.querySelectorAll('#materiales button')].map(b => b.textContent);`);
-  assert.deepEqual(r, ['Cápsula', '3D mate', 'Pelito']);
+  assert.deepEqual(r, ['Cápsula', 'Esmalte', 'Cristal y fieltro', '3D mate', 'Pelito']);
 });
 
 test('si se elige otro aspecto mientras carga, gana el último', async () => {
