@@ -100,7 +100,7 @@ const envEstudio = (() => {
 const envCapsula = (() => {
   const e = new THREE.Scene();
   const cielo = new THREE.SphereGeometry(20, 32, 24), p = cielo.attributes.position, col = new Float32Array(p.count * 3);
-  const suelo = new THREE.Color('#c9c3c4'), alto = new THREE.Color('#e9edf7'), c = new THREE.Color();
+  const suelo = new THREE.Color('#e6e1e1'), alto = new THREE.Color('#e9edf7'), c = new THREE.Color();
   for (let i = 0; i < p.count; i++) c.lerpColors(suelo, alto, THREE.MathUtils.smoothstep(p.getY(i), -14, 12)).toArray(col, i * 3);
   cielo.setAttribute('color', new THREE.BufferAttribute(col, 3));
   e.add(new THREE.Mesh(cielo, new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.BackSide })));

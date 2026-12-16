@@ -55,3 +55,38 @@ test('la página muestra la cápsula y vuelve', async () => {
     await medi.aplicarModo('suave'); return [con, [ver('Cuerpo'), ver('Capsula_cuerpo'), medi.bases[0].visible]];`);
   assert.deepEqual(r, [[1, 1, 1, 1, false], [0, 0, true]]);
 });
+
+test('los brazos son una gota lisa y corta que sale de dentro del cuerpo', () => {
+  for (const lado of ['L', 'R']) {
+    const p = glb.datos(primitiva('Brazo_' + lado).attributes.POSITION);
+    const ancho = y => { const x = p.filter(q => Math.abs(q[1] - y) < .012).map(q => q[0]); return Math.max(...x) - Math.min(...x); };
+    const anchos = [-.02, -.07, -.12, -.17, -.22].map(ancho);
+    for (let i = 1; i < anchos.length; i++) assert.ok(anchos[i] > anchos[i - 1], `${lado}: se estrecha (${anchos.map(a => a.toFixed(3))})`);
+    assert.ok(Math.min(...p.map(q => q[1])) > -.38, lado + ': corto');
+    // El origen está a .59 del centro del cuerpo: la parte de dentro del hombro queda bajo la superficie
+    const dentro = Math.min(...p.filter(q => Math.abs(q[1]) < .02).map(q => (lado === 'L' ? 1 : -1) * q[0]));
+    assert.ok(dentro < -.05, `${lado}: hombro a ${dentro}`);
+  }
+});
+
+test('de la barriga a las patas el tono cambia poco, y la sombra cae sobre la pata', async () => {
+  const r = await pagina.evaluar(`
+    await medi.aplicarModo('capsula'); medi.hacer('guino'); await new Promise(ok => setTimeout(ok, 3000));
+    const { camara, controles, renderer, escena } = medi; controles.minDistance = .5;
+    controles.target.set(0, .3, 0); camara.position.set(.3, .35, 2.2); controles.update(); camara.updateMatrixWorld(); renderer.render(escena, camara);
+    const gl = renderer.getContext(), W = gl.drawingBufferWidth, H = gl.drawingBufferHeight, d = new Uint8Array(W * H * 4); gl.readPixels(0, 0, W, H, gl.RGBA, gl.UNSIGNED_BYTE, d);
+    const punto = (x, y, z) => { const v = camara.position.clone().set(x, y, z).project(camara); return [Math.round((v.x * .5 + .5) * W), Math.round((v.y * .5 + .5) * H)]; };
+    const luz = (x, y) => { const i = (y * W + x) * 4; return .3 * d[i] + .59 * d[i + 1] + .11 * d[i + 2]; };
+    // Mediana a lo ancho de la pata: en una sola columna puede caer un reflejo
+    const mediana = a => a.sort((p, q) => p - q)[a.length >> 1], paso = Math.round(H * .006);
+    const columna = (x, arriba, abajo) => { let m = { salto: -1 };
+      for (let y = arriba; y > abajo + paso; y--) { const salto = Math.abs(luz(x, y - paso) - luz(x, y + paso)); if (salto > m.salto) m = { salto, y }; }
+      return { salto: m.salto, altoPata: luz(x, m.y - paso), medioPata: luz(x, Math.round((m.y + abajo) / 2)) }; };
+    return [-1, 1].map(lado => { const c = [];
+      for (let dx = -.09; dx <= .09; dx += .01) { const [x, arriba] = punto(lado * .2 + dx, .34, .3), [, abajo] = punto(lado * .2 + dx, .06, .2); c.push(columna(x, arriba, abajo)); }
+      return Object.fromEntries(Object.keys(c[0]).map(k => [k, mediana(c.map(m => m[k]))])); });`);
+  for (const p of r) {
+    assert.ok(p.salto < 26, `salto de ${p.salto}`);
+    assert.ok(p.altoPata < p.medioPata - 3, `pata: ${p.altoPata} arriba y ${p.medioPata} en medio`);
+  }
+});
