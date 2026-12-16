@@ -134,3 +134,18 @@ test('al saludar la mano sale y se vuelve a esconder', async () => {
     const hasta = async v => { for (let i = 0; i < 300 && seVen()[0] !== v; i++) await espera(100); return seVen()[0]; }; return [antes, await hasta(true), await hasta(false)];`);
   assert.deepEqual(r, [false, true, false]);
 });
+
+test('la luz es difusa: da volumen, pero en la cabeza no se reflejan formas con borde', async () => {
+  const r = await pagina.evaluar(`await medi.aplicarModo('esmalte'); medi.hacer('guino'); await new Promise(ok => setTimeout(ok, 4000)); medi.escena.updateMatrixWorld(true);
+    const { camara, controles, renderer, escena } = medi; controles.target.set(0, .95, 0); camara.position.set(0, 1.15, 4.6); controles.update(); camara.updateMatrixWorld(); renderer.render(escena, camara);
+    const gl = renderer.getContext(), W = gl.drawingBufferWidth, H = gl.drawingBufferHeight, d = new Uint8Array(W * H * 4); gl.readPixels(0, 0, W, H, gl.RGBA, gl.UNSIGNED_BYTE, d);
+    // Una fila a lo ancho del cuerpo, sin llegar a los bordes
+    let cuerpo; escena.traverse(o => { if (o.name === 'Esmalte_cuerpo' && o.visible) cuerpo = o; });
+    const fila = y => Array.from({ length: 61 }, (_, i) => { const x = (i / 30 - 1) * .4, v = cuerpo.localToWorld(camara.position.clone().set(x, y, ${PZ} * Math.sqrt(${RAD} ** 2 - x * x))).project(camara);
+      const k = (Math.round((v.y * .5 + .5) * H) * W + Math.round((v.x * .5 + .5) * W)) * 4; return [...d.slice(k, k + 3)]; });
+    return { cabeza: fila(.43), barriga: fila(-.14) };`);
+  const luz = ([a, b, c]) => .3 * a + .59 * b + .11 * c, c = r.cabeza.map(luz);
+  const salto = maximo(c.slice(2).map((v, i) => Math.abs(v - c[i])));
+  assert.ok(salto < 8, `se ve el borde de un reflejo: salto de ${salto}`); assert.ok(maximo(c) - minimo(c) > 15, `sin volumen: ${maximo(c) - minimo(c)}`);
+  const [a, , b] = r.barriga[30]; assert.ok(a - b > 6 && a - b < 40 && a > 215, `el crema: ${r.barriga[30]}`);
+});

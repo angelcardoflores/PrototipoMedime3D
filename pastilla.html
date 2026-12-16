@@ -97,12 +97,12 @@ const envEstudio = (() => {
   return pmrem.fromScene(e, .02).texture;
 })();
 // Para los acabados brillantes: pocas luces y grandes, porque se ven reflejadas tal cual.
-// Cada una: ancho, alto, brillo, posición y lo redondas que son las esquinas. fondo: cuánto alumbra lo demás; con menos, las luces destacan más
-function estudioDeReflejos(luces, fondo = 1) {
+// Cada una: ancho, alto, brillo, posición y lo redondas que son las esquinas
+function estudioDeReflejos(luces) {
   const e = new THREE.Scene();
   const cielo = new THREE.SphereGeometry(20, 32, 24), p = cielo.attributes.position, col = new Float32Array(p.count * 3);
   const suelo = new THREE.Color('#e6e1e1'), alto = new THREE.Color('#e9edf7'), c = new THREE.Color();
-  for (let i = 0; i < p.count; i++) c.lerpColors(suelo, alto, THREE.MathUtils.smoothstep(p.getY(i), -14, 12)).multiplyScalar(fondo).toArray(col, i * 3);
+  for (let i = 0; i < p.count; i++) c.lerpColors(suelo, alto, THREE.MathUtils.smoothstep(p.getY(i), -14, 12)).toArray(col, i * 3);
   cielo.setAttribute('color', new THREE.BufferAttribute(col, 3));
   e.add(new THREE.Mesh(cielo, new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.BackSide })));
   for (const [an, al, brillo, x, y, z, redondez] of luces) {
@@ -115,8 +115,22 @@ function estudioDeReflejos(luces, fondo = 1) {
 }
 // Una ventana ancha arriba y una tira larga a un lado, el reflejo típico de una cápsula
 const envCapsula = estudioDeReflejos([[9, 5, 9, -6, 9.5, 7, .95], [1.7, 13, 6, 11, 2.5, 5, .95]]);
-// Un ventanal alto y de bordes rectos a la izquierda, y otro más tenue a la derecha, con una luz suave detrás para la espalda: el brillo del plástico esmaltado
-const envEsmalte = estudioDeReflejos([[9, 15, 34, -10.5, 6.5, 5.5, .25], [2.2, 15, 12, 12, 3, 1, .3], [12, 12, 1.5, 3, 2, -13, .6]], .6);
+// Luz difusa: focos que se apagan poco a poco, sin borde, para que el brillo no dibuje ninguna forma.
+// Cada uno: hacia dónde está, lo ancho que es y su brillo. fondo: cuánto alumbra lo demás; con menos, más volumen
+function estudioDifuso(focos, fondo) {
+  const e = new THREE.Scene(), cielo = new THREE.SphereGeometry(20, 96, 64), p = cielo.attributes.position, col = new Float32Array(p.count * 3);
+  const suelo = new THREE.Color('#ece3d7'), alto = new THREE.Color('#f3f0ec'), c = new THREE.Color(), v = new THREE.Vector3();
+  const luces = focos.map(([x, y, z, ancho, brillo]) => ({ d: new THREE.Vector3(x, y, z).normalize(), ancho, brillo }));
+  for (let i = 0; i < p.count; i++) {
+    c.lerpColors(suelo, alto, THREE.MathUtils.smoothstep(p.getY(i), -14, 12)); v.fromBufferAttribute(p, i).normalize();
+    c.multiplyScalar(luces.reduce((s, l) => s + l.brillo * Math.exp((v.dot(l.d) - 1) / l.ancho ** 2), fondo)).toArray(col, i * 3);
+  }
+  cielo.setAttribute('color', new THREE.BufferAttribute(col, 3));
+  e.add(new THREE.Mesh(cielo, new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.BackSide })));
+  return pmrem.fromScene(e).texture;
+}
+// Para el esmalte: la principal arriba a la izquierda, un poco a la derecha y otro poco detrás, para la espalda
+const envEsmalte = estudioDifuso([[-9, 8, 5, .5, 9], [12, 2, 1, .35, 1.2], [3, 2, -13, .6, .8]], .38);
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFShadowMap;
 const sol = new THREE.DirectionalLight('#fff6ec', 1.5); sol.position.set(2.5, 5, 4); escena.add(sol, sol.target);
