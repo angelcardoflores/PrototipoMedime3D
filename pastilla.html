@@ -21,6 +21,19 @@
   .decir{display:flex;gap:6px;margin-top:8px}
   .decir input{flex:1;min-width:0;border:1px solid #cfdcf5;border-radius:999px;padding:6px 11px;font:inherit;font-size:13px;color:#0f1b3d}
   #ayuda{position:fixed;left:14px;bottom:12px;font-size:12px;color:#3a4a6b;opacity:.85}
+  #opciones,.tactil{display:none}
+  /* En el móvil el panel se recoge abajo y sube con el botón; la pastilla se aparta hacia arriba para que no la tape */
+  @media (max-width:700px){
+    #panel{top:auto;left:0;right:0;bottom:0;width:auto;height:42%;max-height:none;border-radius:18px 18px 0 0;
+      padding:14px 14px calc(14px + env(safe-area-inset-bottom));transform:translateY(100%);visibility:hidden;transition:transform .3s ease,visibility 0s .3s}
+    body.opciones #panel{transform:none;visibility:visible;transition:transform .3s ease}
+    #panel button{font-size:14px;padding:8px 13px}
+    #opciones{display:block;position:fixed;top:12px;right:12px;padding:8px 15px;font-size:14px;box-shadow:0 4px 14px rgba(15,63,158,.18)}
+    #ayuda{left:12px;right:12px;text-align:center}
+    body.opciones #ayuda{display:none}
+  }
+  /* En pantallas táctiles, la ayuda habla de dedos y no de ratón */
+  @media (hover:none){ .raton{display:none} .tactil{display:inline} }
 </style>
 <script type="importmap">
 {"imports":{
@@ -50,7 +63,8 @@
     <button id="blender">Exportar a Blender (GLB)</button>
   </div>
 </div>
-<div id="ayuda">Arrastra para girarla · rueda para acercar · púlsala y te guiña</div>
+<button id="opciones">Opciones</button>
+<div id="ayuda"><span class="raton">Arrastra para girarla · rueda para acercar · púlsala y te guiña</span><span class="tactil">Arrastra para girarla · pellizca para acercar · tócala y te guiña</span></div>
 
 <script src="voces.js"></script>
 <script type="module">
@@ -149,15 +163,25 @@ const contraluz = new THREE.DirectionalLight('#ffffff', 1.4); contraluz.position
 const rebote = new THREE.DirectionalLight('#fff1e4', 1); rebote.position.set(0, -3, 2); escena.add(rebote);
 
 let centrar = false;
+const encuadre = { subir: 0 };   // cuánto se aparta la pastilla hacia arriba, en partes de la pantalla: en el móvil, con el panel abierto
+const estrecha = matchMedia('(max-width:700px)');   // la misma medida que la hoja de estilos: solo ahí el panel sube desde abajo
 function ajustar() {
   renderer.setSize(innerWidth, innerHeight);
   camara.aspect = innerWidth / innerHeight;
   const desplazamiento = !centrar && innerWidth > 700 ? 140 : 0;
-  camara.setViewOffset(innerWidth, innerHeight, desplazamiento, 0, innerWidth, innerHeight);
+  camara.setViewOffset(innerWidth, innerHeight, desplazamiento, estrecha.matches ? encuadre.subir * innerHeight : 0, innerWidth, innerHeight);
   camara.updateProjectionMatrix();
 }
 ajustar();
 addEventListener('resize', ajustar);
+
+// En el móvil, el botón sube y baja el panel
+const botonOpciones = document.getElementById('opciones');
+botonOpciones.onclick = () => {
+  const abierto = document.body.classList.toggle('opciones');
+  botonOpciones.textContent = abierto ? 'Cerrar' : 'Opciones';
+  gsap.to(encuadre, { subir: abierto ? .26 : 0, duration: .3, ease: 'power2.out', onUpdate: ajustar });
+};
 
 // 3D sin texturas y sin reflejos: volumen y luz suaves, como un muñeco de vinilo mate
 const vinilo = new THREE.MeshPhysicalMaterial({ vertexColors: true, roughness: .62 });
