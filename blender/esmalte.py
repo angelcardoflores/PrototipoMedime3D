@@ -19,15 +19,16 @@ import comun as t  # noqa: E402
 ORIGINAL = (t.RAD, t.MED, t.PZ)
 t.RAD, t.MED, t.PZ = .53, .44, .97
 UNION = -.06                 # altura de la línea que separa las dos mitades
-CANTO = .0045                # redondeo de los bordes que se tocan: deja una línea fina y oscura
+LINEA = .009                 # ancho de la línea de la unión. Va pintada en la textura: tallada en la forma, a densidad normal tiembla
 
 
 # ---------- Formas ----------
 def media_capsula(hacia):
-    """Perfil (radio, altura) de una mitad, desde dentro de la unión hasta el polo. hacia: 1 la tapa, -1 el fondo."""
-    borde = [(t.RAD - .03, CANTO * .2)] + [(t.RAD - CANTO + CANTO * math.sin(a), CANTO - CANTO * math.cos(a)) for a in np.linspace(0, math.pi / 2, 6)]
-    borde = [(r, UNION + hacia * h) for r, h in borde]
-    pared = [(t.RAD, h) for h in np.linspace(UNION + hacia * CANTO, hacia * t.MED, 24)[1:]]
+    """Perfil (radio, altura) de una mitad, desde la unión hasta el polo. hacia: 1 la tapa, -1 el fondo."""
+    # Las dos mitades acaban en el mismo borde, sin redondear y sin reborde hacia dentro: con una muesca, a densidad normal se ve el
+    # interior a trocitos; con un reborde, la luz se suaviza entre él y la pared y la parte de abajo de la pared sale oscura
+    borde = [(t.RAD, UNION)]
+    pared = [(t.RAD, h) for h in np.linspace(UNION, hacia * t.MED, 24)[1:]]
     cupula = [(max(t.RAD * math.cos(a), 1e-4), hacia * (t.MED + t.RAD * math.sin(a))) for a in np.linspace(0, math.pi / 2, 34)[1:]]
     return (borde + pared + cupula)[::hacia]
 
@@ -82,10 +83,19 @@ def al_cuerpo_nuevo(emblema, asoma=.0015):
 
 
 # ---------- Materiales ----------
-def esmalte(nombre, obj, tam, color, vecinos=(), hondo=None, difusa=0):
-    """Color liso y lleno; todo el dibujo lo ponen los reflejos. Solo se hornean las sombras de contacto."""
+def donde_la_union(perfil):
+    """Altura en la textura (0 a 1, a lo largo del perfil) del punto de la unión, y lo que mide la línea en esas mismas unidades."""
+    r, z = np.array(perfil).T
+    largo = np.concatenate([[0], np.cumsum(np.hypot(np.diff(r), np.diff(z)))])
+    cerca = np.argmin(np.abs(z - UNION) + np.abs(r - t.RAD))
+    return largo[cerca] / largo[-1], LINEA / largo[-1]
+
+
+def esmalte(nombre, obj, tam, color, perfil, vecinos=(), hondo=None, difusa=0):
+    """Color liso y lleno; todo el dibujo lo ponen los reflejos. Se hornean las sombras de contacto y la línea de la unión."""
+    union, ancho = donde_la_union(perfil)
     imagen = capsula.color_de_gelatina("esmalte_" + nombre, obj, tam, color, np.minimum(color * 1.06 + .01, 1), lambda f: capsula.bulto(f, .2, .4), vecinos,
-                                       hondo=hondo, difusa=difusa)
+                                       lambda f: 1 - .5 * np.exp(-(np.abs(f - union) / ancho) ** 1.5), hondo=hondo, difusa=difusa)
     m = capsula.gelatina("Esmalte_" + nombre, imagen)
     pulir(m)
     return m
@@ -103,8 +113,9 @@ def construir(o):
     azul, crema, crema_hondo = t.hexa("#6ba8fb"), t.hexa(t.CREMA), t.hexa("#e2d8c8")
     bpy.data.objects.remove(o["Costura"])
     cuerpo = o["Cuerpo"]
-    t.poner_malla(cuerpo, t.malla_de_rejilla("Tapa", *capsula.girar(media_capsula(1), 128)))
-    fondo = bpy.data.objects.new("Esmalte_cuerpo", t.malla_de_rejilla("Fondo", *capsula.girar(media_capsula(-1), 128)))
+    tapa, bajo = media_capsula(1), media_capsula(-1)
+    t.poner_malla(cuerpo, t.malla_de_rejilla("Tapa", *capsula.girar(tapa, 128)))
+    fondo = bpy.data.objects.new("Esmalte_cuerpo", t.malla_de_rejilla("Fondo", *capsula.girar(bajo, 128)))
     fondo.parent = cuerpo
     bpy.context.scene.collection.objects.link(fondo)
 
@@ -122,8 +133,8 @@ def construir(o):
     b.inputs["Specular IOR Level"].default_value = .1
     emblema.data.materials[0] = tinta
 
-    cuerpo.data.materials.append(esmalte("tapa", cuerpo, 1024, azul))
-    fondo.data.materials.append(esmalte("cuerpo", fondo, 1024, crema, ("Cuerpo", "Pierna_L", "Pierna_R"), crema_hondo))
+    cuerpo.data.materials.append(esmalte("tapa", cuerpo, 1024, azul, tapa))
+    fondo.data.materials.append(esmalte("cuerpo", fondo, 1024, crema, bajo, ("Cuerpo", "Pierna_L", "Pierna_R"), crema_hondo))
     capsula.vestir_extremidad(o, "Brazo", *manopla(), lambda b: capsula.color_de_gelatina("esmalte_brazo", b, 256, azul, azul, lambda f: f * 0))
     capsula.vestir_extremidad(o, "Pierna", *pie(o["Pierna_L"]), lambda p: capsula.color_de_gelatina(
         "esmalte_pierna", p, 512, crema, crema, lambda f: f * 0, ("Esmalte_cuerpo",), hondo=crema_hondo * .6, difusa=.045))

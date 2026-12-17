@@ -165,3 +165,25 @@ test('a densidad normal, como en Windows, la silueta no tiene un contorno oscuro
   const peores = r.filter(h => h >= 10);
   assert.ok(peores.length === 0, `contorno oscuro en ${peores.length} de ${r.length} filas: ${peores.map(Math.round)}`);
 });
+
+test('la línea de la unión se ve, pero no tiembla al moverse menos de un píxel', async () => {
+  const r = await pagina.evaluar(`await medi.aplicarModo('esmalte'); medi.hacer('guino'); await new Promise(ok => setTimeout(ok, 4000));
+    const { camara, controles, renderer, escena } = medi; renderer.setPixelRatio(1); controles.target.set(0, .95, 0); camara.position.set(0, 1.15, 4.6); controles.update(); escena.updateMatrixWorld(true);
+    const gl = renderer.getContext(), W = gl.drawingBufferWidth, H = gl.drawingBufferHeight, d = new Uint8Array(W * H * 4);
+    let cuerpo; escena.traverse(o => { if (o.name === 'Esmalte_cuerpo' && o.visible) cuerpo = o; });
+    const paso = 2 * camara.position.distanceTo(controles.target) * Math.tan(camara.fov * Math.PI / 360) / H / 5, base = camara.position.y;
+    // Cinco tomas, subiendo la cámara un quinto de píxel cada vez. En cada columna, cuánto más oscura es la línea que lo que tiene encima y debajo
+    return Array.from({ length: 5 }, (_, k) => {
+      camara.position.y = base + k * paso; camara.updateMatrixWorld(); renderer.render(escena, camara); gl.readPixels(0, 0, W, H, gl.RGBA, gl.UNSIGNED_BYTE, d);
+      const luz = (x, y) => { const i = (y * W + x) * 4; return .3 * d[i] + .59 * d[i + 1] + .11 * d[i + 2]; };
+      return Array.from({ length: 21 }, (_, c) => { const x0 = (c - 10) * .02, v = cuerpo.localToWorld(camara.position.clone().set(x0, ${UNION}, .97 * Math.sqrt(.53 ** 2 - x0 * x0))).project(camara);
+        const x = Math.round((v.x * .5 + .5) * W), y = Math.round((v.y * .5 + .5) * H), cerca = [];
+        for (let j = -4; j <= 4; j++) cerca.push(luz(x, y + j));
+        return Math.min(luz(x, y - 8), luz(x, y + 8)) - Math.min(...cerca); });
+    });`);
+  const columnas = r[0].map((_, c) => r.map(t => t[c])), media = a => a.reduce((s, v) => s + v, 0) / a.length;
+  // La peor columna: con la media, unos trocitos grises sueltos pasaban desapercibidos. 6 de 255 ya no se aprecia
+  const cambios = columnas.map(c => Math.max(...c) - Math.min(...c)), tiembla = Math.max(...cambios), marca = media(r.flat());
+  assert.ok(marca > 4, `no se ve la línea: ${marca}`); assert.ok(marca < 35, `la línea, demasiado marcada: ${marca}`);
+  assert.ok(tiembla < 6, `la línea cambia hasta ${tiembla.toFixed(1)} de una toma a otra (se ve ${marca.toFixed(1)}): ${cambios.map(Math.round)}`);
+});
