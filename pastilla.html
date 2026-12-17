@@ -33,6 +33,7 @@
 <body>
 <div id="panel">
   <h2>Fondo</h2><div class="botones" id="fondos"></div>
+  <h2>Pastilla</h2><div class="botones" id="colores"></div>
   <h2>Expresiones</h2><div class="botones" id="expresiones"></div>
   <h2>Gestos y movimientos</h2><div class="botones" id="gestos"></div>
   <h2>Hablar</h2><div class="botones" id="frases"></div>
@@ -461,6 +462,7 @@ async function aplicarModo(n) {
   if (modo !== n) return;   // mientras cargaba se ha elegido otro
   iluminar(LUCES[n]);
   matRubor.map = rasgos().rubor;
+  ponerColores(colores);   // por si se eligieron antes de que cargara
   mostrarPiezas();
 }
 
@@ -599,6 +601,23 @@ function colgarTela(pieza, sitio) {
     pieza.position.set(0, 0, 0); pieza.quaternion.identity();
     const { x, y, z } = ESCALA_DE_SITIO.get(sitio); pieza.scale.set(1 / x, 1 / y, 1 / z);
   } else if (pieza.name === 'Cuerpo') pieza.position.set(0, 0, 0);
+}
+// Los colores del esmalte. La clara es la que viene de Blender; la oscura, para temas oscuros, es la misma invertida: la tiñe sin perder las sombras horneadas
+const COLORES = {
+  clara: { cabeza: '#6ba8fb', cuerpo: CREMA, m: '#2463dc' },
+  oscura: { cabeza: CREMA, cuerpo: AZUL_M, m: CREMA },
+};
+const PARTE = { Cuerpo: 'cabeza', Brazo_L: 'cabeza', Brazo_R: 'cabeza', Esmalte_cuerpo: 'cuerpo', Pierna_L: 'cuerpo', Pierna_R: 'cuerpo', Emblema_M: 'm' };
+let colores = 'clara';
+function tenir(malla) {
+  const parte = PARTE[malla.name]; if (!parte) return;
+  const { material } = malla, de = new THREE.Color(COLORES.clara[parte]), a = new THREE.Color(COLORES[colores][parte]);
+  const original = material.userData.color ??= material.color.clone();
+  material.color.setRGB(original.r * a.r / de.r, original.g * a.g / de.g, original.b * a.b / de.b);
+}
+function ponerColores(n) {
+  colores = n;
+  for (const pieza of TELAS.esmalte.piezas) pieza.traverse(tenir);
 }
 function mostrarPiezas() {
   const conM = casillaEmblema.checked, original = !TELAS[modo];
@@ -929,6 +948,7 @@ function botones(id, nombres, alPulsar, marcar) {
   if (marcar) caja.querySelector('button').classList.add('activo');
 }
 botones('fondos', { claro: 'Claro', oscuro: 'Oscuro' }, ponerFondo, true);
+botones('colores', { clara: 'Clara', oscura: 'Oscura' }, ponerColores, true);
 botones('expresiones', NOMBRES_EXPR, n => { exprBase = n; expresion(n); }, true);
 botones('gestos', NOMBRES_GESTOS, n => hacer(n), false);
 botones('frases', Object.fromEntries((window.VOCES ?? []).map((v, i) => [i, v.boton])), i => decirFrase(+i), false);
