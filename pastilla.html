@@ -968,13 +968,21 @@ function vistaDeFrente(dur = .8) {
 document.getElementById('vista').onclick = () => vistaDeFrente();
 
 // Grabar la entrada: el lienzo a vídeo con MediaRecorder
+// Chrome graba el lienzo 3D con los colores en un rango y la etiqueta de otro: al reproducirlo, los claros se queman.
+// Pasando cada imagen por un lienzo 2D, los guarda bien
+function copiaParaGrabar() {
+  const origen = renderer.domElement, copia = document.createElement('canvas'), g = copia.getContext('2d', { alpha: false });
+  copia.width = origen.width; copia.height = origen.height;
+  trasPintar = () => g.drawImage(origen, 0, 0, copia.width, copia.height);
+  return copia;
+}
 const botonGrabar = document.getElementById('grabar');
 botonGrabar.onclick = () => {
   const tipo = ['video/mp4;codecs=avc1', 'video/mp4', 'video/webm;codecs=vp9', 'video/webm'].find(t => MediaRecorder.isTypeSupported(t));
   if (!tipo) { botonGrabar.textContent = 'Este navegador no puede grabar'; return; }
   botonGrabar.disabled = true; botonGrabar.textContent = 'Grabando…';
   centrar = true; ajustar(); vistaDeFrente(.01);
-  const rec = new MediaRecorder(renderer.domElement.captureStream(60), { mimeType: tipo, videoBitsPerSecond: 12_000_000 });
+  const rec = new MediaRecorder(copiaParaGrabar().captureStream(60), { mimeType: tipo, videoBitsPerSecond: 12_000_000 });
   const trozos = [];
   rec.ondataavailable = e => { if (e.data.size) trozos.push(e.data); };
   rec.onstop = () => {
@@ -982,7 +990,7 @@ botonGrabar.onclick = () => {
     a.href = URL.createObjectURL(new Blob(trozos, { type: tipo }));
     a.download = 'medime-entrada.' + (tipo.startsWith('video/mp4') ? 'mp4' : 'webm');
     a.click();
-    centrar = false; ajustar();
+    trasPintar = () => {}; centrar = false; ajustar();
     botonGrabar.disabled = false; botonGrabar.textContent = 'Grabar la entrada en vídeo';
   };
   setTimeout(() => { rec.start(); hacer('entrada', () => setTimeout(() => rec.stop(), 1200)); }, 300);
@@ -1204,7 +1212,8 @@ function animar(ms) {
   controles.update();
   renderer.render(escena, camara);
 }
-renderer.setAnimationLoop(animar);
+let trasPintar = () => {};   // lo que haya que hacer con cada imagen recién pintada
+renderer.setAnimationLoop(t => { animar(t); trasPintar(); });
 
 window.medi = { decirFrase, decirTexto, habla, hacer, expresion, aplicarModo, exportarBlender, bases, E, C, camara, controles, escena, renderer, contraluz, sol, relleno, rebote };
 

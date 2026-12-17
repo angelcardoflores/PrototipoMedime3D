@@ -36,11 +36,13 @@ function direccionDeDepuracion(chrome) {
   });
 }
 
-// sin: archivos que el servidor hará como que no existen
-export async function abrirPagina({ sin = [] } = {}) {
+const POR_SOFTWARE = ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'];
+
+// sin: archivos que el servidor hará como que no existen. grafica: dibujar con la tarjeta gráfica de verdad, y no por software
+export async function abrirPagina({ sin = [], grafica = false } = {}) {
   const servidor = await servir(sin), perfil = await mkdtemp(join(tmpdir(), 'medime-'));
   const chrome = spawn(CHROME, ['--headless=new', '--remote-debugging-port=0', '--user-data-dir=' + perfil, '--no-first-run',
-    '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--window-size=1200,900', 'about:blank'], { stdio: ['ignore', 'ignore', 'pipe'] });
+    ...(grafica ? [] : POR_SOFTWARE), '--window-size=1200,900', 'about:blank'], { stdio: ['ignore', 'ignore', 'pipe'] });
   const ws = new WebSocket(await direccionDeDepuracion(chrome));
   await new Promise(ok => ws.addEventListener('open', ok, { once: true }));
 
