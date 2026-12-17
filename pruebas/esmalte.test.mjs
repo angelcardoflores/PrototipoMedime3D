@@ -32,11 +32,12 @@ test('es alto y esbelto, y las dos mitades se unen a ras con una línea fina', (
   assert.ok(Math.abs(minimo(puntos('Cuerpo').map(p => p[1])) - UNION) < .02);
 });
 
-test('es plástico opaco muy pulido', () => {
+// Sin capa de barniz: en el borde de la silueta, three.js la oscurece y a densidad normal se ve un contorno que parpadea
+test('es plástico opaco y pulido, sin capa de barniz', () => {
   for (const n of ['Cuerpo', 'Esmalte_cuerpo', 'Brazo_L', 'Pierna_L']) {
     const m = glb.json.materials[primitiva(n).material];
-    assert.equal(m.alphaMode ?? 'OPAQUE', 'OPAQUE'); assert.ok(m.extensions.KHR_materials_clearcoat.clearcoatFactor > .9, n);
-    assert.ok((m.extensions.KHR_materials_clearcoat.clearcoatRoughnessFactor ?? 0) < .05 && m.pbrMetallicRoughness.roughnessFactor < .3, n);
+    assert.equal(m.alphaMode ?? 'OPAQUE', 'OPAQUE'); assert.ok(!(m.extensions?.KHR_materials_clearcoat?.clearcoatFactor > 0), n);
+    assert.ok(m.pbrMetallicRoughness.roughnessFactor < .3, n);
   }
 });
 
@@ -148,4 +149,19 @@ test('la luz es difusa: da volumen, pero en la cabeza no se reflejan formas con 
   const salto = maximo(c.slice(2).map((v, i) => Math.abs(v - c[i])));
   assert.ok(salto < 8, `se ve el borde de un reflejo: salto de ${salto}`); assert.ok(maximo(c) - minimo(c) > 15, `sin volumen: ${maximo(c) - minimo(c)}`);
   const [a, , b] = r.barriga[30]; assert.ok(a - b > 6 && a - b < 40 && a > 215, `el crema: ${r.barriga[30]}`);
+});
+
+test('a densidad normal, como en Windows, la silueta no tiene un contorno oscuro que parpadee', async () => {
+  const r = await pagina.evaluar(`await medi.aplicarModo('esmalte'); medi.hacer('guino'); await new Promise(ok => setTimeout(ok, 4000));
+    const { camara, controles, renderer, escena } = medi; renderer.setPixelRatio(1); controles.target.set(0, .95, 0); camara.position.set(0, 1.15, 4.6); controles.update(); camara.updateMatrixWorld(); escena.updateMatrixWorld(true); renderer.render(escena, camara);
+    const gl = renderer.getContext(), W = gl.drawingBufferWidth, H = gl.drawingBufferHeight, d = new Uint8Array(W * H * 4); gl.readPixels(0, 0, W, H, gl.RGBA, gl.UNSIGNED_BYTE, d);
+    const luz = (x, y) => { const k = (y * W + x) * 4; return .3 * d[k] + .59 * d[k + 1] + .11 * d[k + 2]; };
+    let cuerpo; escena.traverse(o => { if (o.name === 'Esmalte_cuerpo' && o.visible) cuerpo = o; });
+    // Por cada altura, de dentro afuera a lo largo de la fila que cruza el borde: cuánto baja la luz por debajo del cuerpo y del fondo
+    // Sin contar la línea de la unión, que sí tiene que verse
+    return Array.from({ length: 81 }, (_, i) => (i - 40) / 100).filter(y => Math.abs(y - ${UNION}) > .02).flatMap(y => [-1, 1].map(lado => { const v = cuerpo.localToWorld(camara.position.clone().set(lado * ${RAD}, y, 0)).project(camara);
+      const x = Math.round((v.x * .5 + .5) * W), f = Math.round((v.y * .5 + .5) * H), fila = Array.from({ length: 17 }, (_, i) => luz(x + lado * (i - 8), f));
+      return Math.min(fila[0], fila[16]) - Math.min(...fila); }));`);
+  const peores = r.filter(h => h >= 10);
+  assert.ok(peores.length === 0, `contorno oscuro en ${peores.length} de ${r.length} filas: ${peores.map(Math.round)}`);
 });

@@ -87,9 +87,15 @@ def esmalte(nombre, obj, tam, color, vecinos=(), hondo=None, difusa=0):
     imagen = capsula.color_de_gelatina("esmalte_" + nombre, obj, tam, color, np.minimum(color * 1.06 + .01, 1), lambda f: capsula.bulto(f, .2, .4), vecinos,
                                        hondo=hondo, difusa=difusa)
     m = capsula.gelatina("Esmalte_" + nombre, imagen)
-    b = m.node_tree.nodes["Principled BSDF"]
-    b.inputs["Roughness"].default_value, b.inputs["Coat Roughness"].default_value = .22, .015
+    pulir(m)
     return m
+
+
+def pulir(material):
+    """Plástico pulido, sin capa de barniz: en el borde de la silueta three.js la oscurece, y en pantallas
+    de densidad normal se ve un contorno gris que parpadea. Con la luz difusa de la página no aporta nada más."""
+    b = material.node_tree.nodes["Principled BSDF"]
+    b.inputs["Roughness"].default_value, b.inputs["Coat Weight"].default_value = .22, 0
 
 
 # ---------- Montaje ----------
@@ -122,8 +128,7 @@ def construir(o):
     capsula.vestir_extremidad(o, "Pierna", *pie(o["Pierna_L"]), lambda p: capsula.color_de_gelatina(
         "esmalte_pierna", p, 512, crema, crema, lambda f: f * 0, ("Esmalte_cuerpo",), hondo=crema_hondo * .6, difusa=.045))
     for nombre in ("Brazo_L", "Pierna_L"):
-        b = o[nombre].data.materials[0].node_tree.nodes["Principled BSDF"]
-        b.inputs["Roughness"].default_value, b.inputs["Coat Roughness"].default_value = .22, .015
+        pulir(o[nombre].data.materials[0])
 
 
 if __name__ == "__main__":
