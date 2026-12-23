@@ -62,10 +62,11 @@
   const CUERPO = 1 - .11 / 2.06;   // lo que mide su cuerpo sin los pies, respecto a todo él
   // El centro del cuerpo, en medio de lo que queda por encima de la tarjeta, sin pisar la cabecera ni pegarse al texto.
   function encuadrar() {
-    if (esCara()) return encuadrarCara();
-    const caja = app.getBoundingClientRect(), hueco = uno('#hueco').getBoundingClientRect(), techo = hueco.top - caja.top, tarjeta = hueco.bottom - caja.top;
+    const caja = app.getBoundingClientRect(), hueco = uno('#hueco').getBoundingClientRect(), franja = curvarFranja(hueco.height, caja.width);
+    if (esCara()) return encuadrarCara(caja, hueco, franja);
+    const techo = hueco.top - caja.top, tarjeta = hueco.bottom - caja.top;
     // Debajo de los pies, la sombra, un poco de aire y la franja del día, que va sobre la tarjeta
-    const franja = curvarFranja(hueco.height, caja.width), alto = Math.min((hueco.height - franja - AIRE) / 1.075, hueco.width * .72), reserva = franja + AIRE + alto * .045;
+    const alto = Math.min((hueco.height - franja - AIRE) / 1.075, hueco.width * .72), reserva = franja + AIRE + alto * .045;
     const medio = Math.max(Math.min(tarjeta / 2, tarjeta - reserva - alto * (1 - CUERPO / 2)), techo + alto * CUERPO / 2);
     mandar('encuadre', JSON.stringify({ pies: medio + alto * (1 - CUERPO / 2), alto }));
     app.style.setProperty('--cielo', tarjeta + 'px');
@@ -87,10 +88,9 @@
     });
     return gruesa;
   }
-  // La cara, centrada en lo que deja libre el texto. Si es poco, se asoma por encima de la tarjeta: mejor unos ojos grandes que una cara diminuta
-  function encuadrarCara() {
-    const caja = app.getBoundingClientRect(), hueco = uno('#hueco').getBoundingClientRect(), lienzo = uno('#cara');
-    const alto = hueco.height - 14, { arriba, abajo, lado } = Cara.LIMITES, asoma = alto < 120, u = Math.min(alto / (asoma ? arriba + 1.05 : arriba + abajo), caja.width / (2 * lado + .5));
+  // La cara, centrada en lo que dejan libre el texto y la franja. Si es poco, se asoma por encima de ella: mejor unos ojos grandes que una cara diminuta
+  function encuadrarCara(caja, hueco, franja) {
+    const lienzo = uno('#cara'), alto = hueco.height - franja - 14, { arriba, abajo, lado } = Cara.LIMITES, asoma = alto < 120, u = Math.min(alto / (asoma ? arriba + 1.05 : arriba + abajo), caja.width / (2 * lado + .5));
     // Si sobra sitio, más frente que barbilla, como los bebés
     const medio = hueco.top - caja.top + (asoma ? alto - 1.05 * u : (alto - (arriba + abajo) * u) * .6 + arriba * u), ancho = Cara.ANCHO * u, largo = Cara.ALTO * u, fino = Math.min(devicePixelRatio, 2);
     Object.assign(lienzo.style, { left: (caja.width - ancho) / 2 + 'px', top: medio - largo / 2 + 'px', width: ancho + 'px', height: largo + 'px' });
