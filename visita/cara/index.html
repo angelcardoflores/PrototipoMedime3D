@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Medimé, la cara</title>
+<meta name="claude:search" content="Prototipo en español de una visita a Medimé: una cara de papel recortado a pantalla completa, de colores planos, que pregunta por la medicación, felicita al tomarla y juega a una pregunta. Cambia según la hora a la que se abre. Botones grandes. El paciente y sus medicinas son inventados.">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500..800&display=swap">
+<script src="paleta.js"></script>
+<link rel="stylesheet" href="visita.css">
+</head>
+<body data-solo="cara">
+<!-- Solo para enseñar el prototipo: el paciente no lo verá -->
+<nav id="prueba" aria-label="Casos de la prueba"><p>Medimé es…</p><div id="personajes"></div><p>La abre a las…</p><div id="casos"></div></nav>
+
+<div id="app" data-pantalla="toca" data-animo="agua" data-luz="comida">
+  <div id="fondos" aria-hidden="true"><i class="ayunas"></i><i class="desayuno"></i><i class="comida"></i><i class="cena"></i><i class="noche"><svg class="estrella" viewBox="-12 -12 24 24" style="--x:28%;--y:0.08;--t:18px;--luz:0.65"><path d="M0-12Q1.500-1.500 12 0 1.500 1.500 0 12-1.500 1.500-12 0-1.500-1.500 0-12z"/></svg><svg class="estrella" viewBox="-12 -12 24 24" style="--x:14%;--y:0.17;--t:24px;--luz:0.85"><path d="M0-12Q1.500-1.500 12 0 1.500 1.500 0 12-1.500 1.500-12 0-1.500-1.500 0-12z"/></svg><svg class="estrella" viewBox="-12 -12 24 24" style="--x:87%;--y:0.21;--t:32px;--luz:1"><path d="M0-12Q1.500-1.500 12 0 1.500 1.500 0 12-1.500 1.500-12 0-1.500-1.500 0-12z"/></svg><svg class="estrella" viewBox="-12 -12 24 24" style="--x:10%;--y:0.52;--t:30px;--luz:0.95"><path d="M0-12Q1.500-1.500 12 0 1.500 1.500 0 12-1.500 1.500-12 0-1.500-1.500 0-12z"/></svg><svg class="estrella" viewBox="-12 -12 24 24" style="--x:82%;--y:0.58;--t:20px;--luz:0.7"><path d="M0-12Q1.500-1.500 12 0 1.500 1.500 0 12-1.500 1.500-12 0-1.500-1.500 0-12z"/></svg></i><i class="oro"></i><i class="calma"></i></div>
+  <canvas id="cara" aria-hidden="true"></canvas>
+  <iframe id="escena" title="Medimé" tabindex="-1" aria-hidden="true"></iframe>
+  <div id="todo">
+    <header><p id="cabecera"></p><button id="voz" type="button" role="switch" aria-label="Leer en voz alta"></button></header>
+    <div id="hueco"><button id="progreso" type="button"></button></div>
+    <div id="premio" aria-hidden="true"><canvas width="176" height="176"></canvas></div>
+    <main id="tarjeta">
+      <div id="pegatinas" aria-hidden="true"></div>
+      <div id="dicho" aria-live="polite"><h1 id="titulo"></h1><p id="texto"></p></div>
+      <ul id="lista"></ul>
+      <ul id="tomas"></ul>
+      <div id="caras"></div>
+      <div id="botones"></div>
+      <button id="deshacer" type="button">Deshacer</button>
+    </main>
+    <p id="nota" role="status" hidden></p>
+  </div>
+</div>
+
+<script src="cerebro.js"></script><script src="paciente.js"></script><script src="paciente-visita.js"></script><script src="dia.js"></script><script src="guion-visita.js"></script><script src="cara.js"></script><script src="voz.js"></script><script src="visita.js"></script>
+</body>
+</html>

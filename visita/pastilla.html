@@ -1,0 +1,1304 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Medimé · la pastilla · prototipo</title>
+<style>
+  html,body{margin:0;height:100%;overflow:hidden;font-family:system-ui,"Segoe UI",sans-serif;background:#f3f4f7}
+  canvas{display:block;touch-action:none}
+  #panel{position:fixed;top:12px;right:12px;width:262px;max-height:calc(100% - 24px);overflow:auto;box-sizing:border-box;
+    background:rgba(255,255,255,.9);backdrop-filter:blur(8px);border-radius:16px;box-shadow:0 6px 24px rgba(15,63,158,.14);
+    padding:12px 14px;color:#0f1b3d}
+  #panel h2{font-size:12px;text-transform:uppercase;letter-spacing:.07em;color:#0f3f9e;margin:14px 0 7px}
+  #panel h2:first-child{margin-top:2px}
+  .botones{display:flex;flex-wrap:wrap;gap:6px}
+  button{border:0;border-radius:999px;padding:6px 11px;font:inherit;font-size:13px;background:#e6efff;color:#0f3f9e;cursor:pointer}
+  button:hover{background:#d3e3ff}
+  button.activo{background:#0f3f9e;color:#fff}
+  button:disabled{opacity:.6;cursor:default}
+  label{display:flex;align-items:center;gap:8px;font-size:13px;margin:6px 0}
+  .decir{display:flex;gap:6px;margin-top:8px}
+  .decir input{flex:1;min-width:0;border:1px solid #cfdcf5;border-radius:999px;padding:6px 11px;font:inherit;font-size:13px;color:#0f1b3d}
+  #ayuda{position:fixed;left:14px;bottom:12px;font-size:12px;color:#3a4a6b;opacity:.85}
+  #opciones,.tactil{display:none}
+  /* En el móvil el panel se recoge abajo y sube con el botón; la pastilla se aparta hacia arriba para que no la tape */
+  @media (max-width:700px){
+    #panel{top:auto;left:0;right:0;bottom:0;width:auto;height:42%;max-height:none;border-radius:18px 18px 0 0;
+      padding:14px 14px calc(14px + env(safe-area-inset-bottom));transform:translateY(100%);visibility:hidden;transition:transform .3s ease,visibility 0s .3s}
+    body.opciones #panel{transform:none;visibility:visible;transition:transform .3s ease}
+    #panel button{font-size:14px;padding:8px 13px}
+    #opciones{display:block;position:fixed;top:12px;right:12px;padding:8px 15px;font-size:14px;box-shadow:0 4px 14px rgba(15,63,158,.18)}
+    #ayuda{left:12px;right:12px;text-align:center}
+    body.opciones #ayuda{display:none}
+  }
+  /* Dentro de medime.html (?incrustada): solo el personaje, sin fondo */
+  html.incrustada,html.incrustada body{background:transparent!important}
+  html.incrustada :is(#panel,#opciones,#ayuda){display:none!important}
+  /* En pantallas táctiles, la ayuda habla de dedos y no de ratón */
+  @media (hover:none){ .raton{display:none} .tactil{display:inline} }
+</style>
+<script>if (new URLSearchParams('incrustada&animo').has('incrustada')) document.documentElement.classList.add('incrustada');</script>
+<script type="importmap">
+{"imports":{
+  "three":"https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.module.js",
+  "three/addons/":"https://cdn.jsdelivr.net/npm/three@0.187.0/examples/jsm/",
+  "gsap":"https://cdn.jsdelivr.net/npm/gsap@3.15.1/index.js"
+}}
+</script>
+</head>
+<body>
+<div id="panel">
+  <h2>Fondo</h2><div class="botones" id="fondos"></div>
+  <h2>Pastilla</h2><div class="botones" id="colores"></div>
+  <h2>Expresiones</h2><div class="botones" id="expresiones"></div>
+  <h2>Gestos y movimientos</h2><div class="botones" id="gestos"></div>
+  <h2>Hablar</h2><div class="botones" id="frases"></div>
+  <div class="decir"><input id="texto" placeholder="Escribe una frase"><button id="decir">Decir</button></div>
+  <!-- Los demás aspectos, ocultos: para volver a ofrecerlos, quitar hidden -->
+  <div hidden><h2>Aspecto</h2><div class="botones" id="materiales"></div></div>
+  <label><input type="checkbox" id="logo" checked> Logo de Medimé</label>
+  <label><input type="checkbox" id="emblema" checked> La M en la barriga</label>
+  <label><input type="checkbox" id="raton"> Que siga el ratón con la mirada</label>
+  <label><input type="checkbox" id="girar"> Girar sola</label>
+  <div class="botones" style="margin-top:8px">
+    <button id="vista">Volver a la vista de frente</button>
+    <button id="grabar">Grabar la entrada en vídeo</button>
+    <button id="blender">Exportar a Blender (GLB)</button>
+  </div>
+</div>
+<button id="opciones">Opciones</button>
+<div id="ayuda"><span class="raton">Arrastra para girarla · rueda para acercar · púlsala y te guiña</span><span class="tactil">Arrastra para girarla · pellizca para acercar · tócala y te guiña</span></div>
+
+<!-- Incrustada no usa las frases grabadas, que pesan 4 MB: la voz la pone la página -->
+<script>if (!document.documentElement.classList.contains('incrustada')) document.write('<script src="voces.js"><\/script>');</script>
+<!-- Con ?incrustada&camino (guia.html), el personaje sale en su mundo -->
+<script>if (new URLSearchParams('incrustada&animo').has('camino')) document.write('<script src="mundo.js"><\/script>');</script>
+<!-- Con ?incrustada&animo (vivo.html), cambia de color, de gesto y de objeto -->
+<script>if (new URLSearchParams('incrustada&animo').has('animo')) document.write('<script src="animo.js"><\/script>');</script>
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { SVGLoader } from 'three/addons/loaders/SVGLoader.js';
+import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
+import { TessellateModifier } from 'three/addons/modifiers/TessellateModifier.js';
+import { GLTFExporter } from 'three/addons/exporters/GLTFExporter.js';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { gsap } from 'gsap';
+
+const AZUL = '#8cbdfc', CREMA = '#fdfaf3', TINTA = '#231b2b', ROSA = '#ff8fb1', AZUL_M = '#2f6fe0', FONDO = '#f3f4f7';
+const TRAZO_M = 'M50.07,203.84c-1.56,13.41-9.05,20.13-22.47,20.13-17.06,0-25.6-12.31-25.6-36.93,0-39.86,2.15-73.92,6.45-102.19,3.39-22.01,5.08-43.64,5.08-64.87,0-5.08,1.63-9.35,4.88-12.8,3.26-3.45,7.82-5.18,13.68-5.18,19.54,0,29.31,11.85,29.31,35.56,0,7.69-3.45,27.29-10.36,58.81-4.17,18.76-6.25,32.37-6.25,40.84C82.05,55.41,115.65,14.51,145.62,14.51c12.11,0,21.85,4.82,29.21,14.46,7.36,9.64,11.17,31,11.43,64.09.13,30.22,1.69,45.33,4.69,45.33,2.34,0,10.49-14.65,24.42-43.96,15.5-32.44,28.76-53.86,39.76-64.28,11.01-10.42,22.57-15.63,34.68-15.63,14.46,0,24.95,6.22,31.46,18.66,6.51,12.44,11.07,33.45,13.68,63.01,1.95,23.45,4.59,41.16,7.91,53.15,3.32,11.99,9.02,19.93,17.1,23.84,6.51,3.13,9.77,7.82,9.77,14.07,0,5.6-3.71,11.24-11.14,16.9-7.43,5.67-14.98,8.5-22.67,8.5-13.29,0-23.68-6.55-31.17-19.64s-12.54-39.37-15.14-78.84c-1.43-19.02-2.96-31.62-4.59-37.81-1.63-6.18-4.07-9.28-7.33-9.28-2.87,0-7.03,4.66-12.51,13.97-5.47,9.31-14.92,27.84-28.33,55.59-11.85,25.01-22.05,42.47-30.58,52.37-8.53,9.9-17.68,14.85-27.45,14.85-7.56,0-15.14-3.25-22.76-9.77-7.62-6.51-11.76-30.16-12.41-70.93-.65-36.34-3-54.52-7.03-54.52-5.47,0-18.63,16.15-39.47,48.46-20.84,32.31-36.54,61.23-47.09,86.76Z';
+
+// ---------- Escena ----------
+const medi = {};   // lo que se ve desde fuera; se rellena y se publica al final
+const INCRUSTADA = document.documentElement.classList.contains('incrustada');
+const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: INCRUSTADA });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.toneMapping = THREE.NeutralToneMapping;
+renderer.localClippingEnabled = true;
+document.body.prepend(renderer.domElement);
+const escena = new THREE.Scene();
+escena.background = INCRUSTADA ? null : new THREE.Color(FONDO);
+const camara = new THREE.PerspectiveCamera(30, 1, .1, 100);
+const VISTA = new THREE.Vector3(0, 1.75, 8.2), CENTRO = new THREE.Vector3(0, 1.4, 0);
+camara.position.copy(VISTA);
+const controles = new OrbitControls(camara, renderer.domElement);
+controles.target.copy(CENTRO);
+controles.enableDamping = true;
+controles.minDistance = 3.5; controles.maxDistance = 20;
+controles.maxPolarAngle = Math.PI * .54;
+controles.autoRotateSpeed = 1.6;
+
+const pmrem = new THREE.PMREMGenerator(renderer);
+// Estudio de fotografía: fondo gris claro y tres ventanas de luz, para que los brillos sean limpios
+const envEstudio = (() => {
+  const e = new THREE.Scene();
+  e.add(new THREE.Mesh(new THREE.SphereGeometry(20, 32, 16), new THREE.MeshBasicMaterial({ color: new THREE.Color('#e6e6ea').multiplyScalar(1), side: THREE.BackSide })));
+  const ventana = (an, al, brillo, pos) => {
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(an, al), new THREE.MeshBasicMaterial({ color: new THREE.Color('#ffffff').multiplyScalar(brillo), side: THREE.DoubleSide }));
+    m.position.copy(pos); m.lookAt(0, 0, 0); e.add(m);
+  };
+  ventana(7, 5, 5, new THREE.Vector3(-6, 7, 9));     // principal, arriba a la izquierda y delante
+  ventana(2.5, 12, 2.2, new THREE.Vector3(11, 2, 4)); // tira a la derecha
+  ventana(9, 9, 2.5, new THREE.Vector3(0, 14, 0));     // cenital
+  return pmrem.fromScene(e, .02).texture;
+})();
+// Para los acabados brillantes: pocas luces y grandes, porque se ven reflejadas tal cual.
+// Cada una: ancho, alto, brillo, posición y lo redondas que son las esquinas
+function estudioDeReflejos(luces) {
+  const e = new THREE.Scene();
+  const cielo = new THREE.SphereGeometry(20, 32, 24), p = cielo.attributes.position, col = new Float32Array(p.count * 3);
+  const suelo = new THREE.Color('#e6e1e1'), alto = new THREE.Color('#e9edf7'), c = new THREE.Color();
+  for (let i = 0; i < p.count; i++) c.lerpColors(suelo, alto, THREE.MathUtils.smoothstep(p.getY(i), -14, 12)).toArray(col, i * 3);
+  cielo.setAttribute('color', new THREE.BufferAttribute(col, 3));
+  e.add(new THREE.Mesh(cielo, new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.BackSide })));
+  for (const [an, al, brillo, x, y, z, redondez] of luces) {
+    const r = Math.min(an, al) / 2 * redondez, s = new THREE.Shape().moveTo(an / 2, al / 2 - r);
+    for (const [sx, sy, a] of [[1, 1, 0], [-1, 1, 1], [-1, -1, 2], [1, -1, 3]]) s.absarc(sx * (an / 2 - r), sy * (al / 2 - r), r, a * Math.PI / 2, (a + 1) * Math.PI / 2);
+    const m = new THREE.Mesh(new THREE.ShapeGeometry(s, 16), new THREE.MeshBasicMaterial({ color: new THREE.Color('#ffffff').multiplyScalar(brillo), side: THREE.DoubleSide }));
+    m.position.set(x, y, z); m.lookAt(0, 0, 0); e.add(m);
+  }
+  return pmrem.fromScene(e, .012).texture;
+}
+// Una ventana ancha arriba y una tira larga a un lado, el reflejo típico de una cápsula
+const envCapsula = estudioDeReflejos([[9, 5, 9, -6, 9.5, 7, .95], [1.7, 13, 6, 11, 2.5, 5, .95]]);
+// Luz difusa: focos que se apagan poco a poco, sin borde, para que el brillo no dibuje ninguna forma.
+// Cada uno: hacia dónde está, lo ancho que es y su brillo. fondo: cuánto alumbra lo demás; con menos, más volumen. tinte: de qué color es lo demás
+function estudioDifuso(focos, fondo, tinte = '#ffffff') {
+  const e = new THREE.Scene(), cielo = new THREE.SphereGeometry(20, 96, 64), p = cielo.attributes.position, col = new Float32Array(p.count * 3);
+  const suelo = new THREE.Color('#ece3d7'), alto = new THREE.Color('#f3f0ec'), c = new THREE.Color(), v = new THREE.Vector3(), ambiente = new THREE.Color(tinte).multiplyScalar(fondo), suma = new THREE.Color();
+  const luces = focos.map(([x, y, z, ancho, brillo]) => ({ d: new THREE.Vector3(x, y, z).normalize(), ancho, brillo }));
+  for (let i = 0; i < p.count; i++) {
+    c.lerpColors(suelo, alto, THREE.MathUtils.smoothstep(p.getY(i), -14, 12)); v.fromBufferAttribute(p, i).normalize();
+    const luz = luces.reduce((s, l) => s + l.brillo * Math.exp((v.dot(l.d) - 1) / l.ancho ** 2), 0);
+    c.multiply(suma.copy(ambiente).addScalar(luz)).toArray(col, i * 3);
+  }
+  cielo.setAttribute('color', new THREE.BufferAttribute(col, 3));
+  e.add(new THREE.Mesh(cielo, new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.BackSide })));
+  return pmrem.fromScene(e).texture;
+}
+// Para el esmalte: la principal arriba a la izquierda, un poco a la derecha y otro poco detrás, para la espalda
+const FOCOS_ESMALTE = [[-9, 8, 5, .5, 9], [12, 2, 1, .35, 1.2], [3, 2, -13, .6, .8]];
+const envEsmalte = estudioDifuso(FOCOS_ESMALTE, .38);
+// Sobre el fondo oscuro, la misma luz principal, pero lo de alrededor es azul noche
+const envEsmalteOscuro = estudioDifuso([FOCOS_ESMALTE[0], [12, 2, 1, .35, .5], [3, 2, -13, .6, .4]], .4, '#a3b4e6');
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFShadowMap;
+const sol = new THREE.DirectionalLight('#fff6ec', 1.5); sol.position.set(2.5, 5, 4); escena.add(sol, sol.target);
+sol.shadow.mapSize.set(2048, 2048);
+Object.assign(sol.shadow.camera, { left: -1.8, right: 1.8, top: 1.8, bottom: -1.8, near: 1, far: 14 });
+sol.shadow.radius = 5; sol.shadow.bias = -.0004; sol.shadow.normalBias = .025;
+const relleno = new THREE.DirectionalLight('#cfdcff', .55); relleno.position.set(-4, 2, 2); escena.add(relleno);
+const contraluz = new THREE.DirectionalLight('#ffffff', 1.4); contraluz.position.set(0, 3, -4); escena.add(contraluz);
+// Rebote del suelo, cálido: ilumina por debajo la barriga para que su sombra tenga el mismo tono que las patas
+const rebote = new THREE.DirectionalLight('#fff1e4', 1); rebote.position.set(0, -3, 2); escena.add(rebote);
+
+let centrar = false;
+const encuadre = { subir: 0 };   // cuánto se aparta la pastilla hacia arriba, en partes de la pantalla: en el móvil, con el panel abierto
+const estrecha = matchMedia('(max-width:700px)');   // la misma medida que la hoja de estilos: solo ahí el panel sube desde abajo
+// Incrustada, el marco es más alto que el hueco del personaje, para los saltos: el encuadre es el del hueco, y lo demás sobra por arriba
+const AIRE = 1.7;
+function ajustarIncrustada() {
+  const hueco = innerHeight / AIRE;
+  renderer.setSize(innerWidth, innerHeight);
+  camara.aspect = innerWidth / hueco;
+  camara.setViewOffset(innerWidth, hueco, 0, hueco - innerHeight, innerWidth, innerHeight);
+}
+function ajustar() {
+  if (medi.mundo) return medi.mundo.ajustar();
+  if (INCRUSTADA) return ajustarIncrustada();
+  renderer.setSize(innerWidth, innerHeight);
+  camara.aspect = innerWidth / innerHeight;
+  const desplazamiento = !centrar && innerWidth > 700 ? 140 : 0;
+  camara.setViewOffset(innerWidth, innerHeight, desplazamiento, estrecha.matches ? encuadre.subir * innerHeight : 0, innerWidth, innerHeight);
+  camara.updateProjectionMatrix();
+}
+ajustar();
+addEventListener('resize', ajustar);
+
+// En el móvil, el botón sube y baja el panel
+const botonOpciones = document.getElementById('opciones');
+botonOpciones.onclick = () => {
+  const abierto = document.body.classList.toggle('opciones');
+  botonOpciones.textContent = abierto ? 'Cerrar' : 'Opciones';
+  gsap.to(encuadre, { subir: abierto ? .26 : 0, duration: .3, ease: 'power2.out', onUpdate: ajustar });
+};
+
+// 3D sin texturas y sin reflejos: volumen y luz suaves, como un muñeco de vinilo mate
+const vinilo = new THREE.MeshPhysicalMaterial({ vertexColors: true, roughness: .62 });
+// 3D mate: como un vinilo blando, la luz entra un poco: las sombras salen más saturadas y hay un halo claro justo antes del borde
+vinilo.onBeforeCompile = sh => {
+  sh.fragmentShader = sh.fragmentShader.replace('#include <opaque_fragment>', `
+    float canto = 1.0 - abs(dot(normal, normalize(vViewPosition)));
+    float luz = dot(outgoingLight, vec3(.299, .587, .114)) / max(dot(diffuseColor.rgb, vec3(.299, .587, .114)), .001);
+    // En la sombra la piel conserva su tono: la misma luz que le llega, pero con el color de la piel en vez de agrisarse
+    outgoingLight = mix(outgoingLight, diffuseColor.rgb * luz, (1.0 - smoothstep(.35, 1.0, luz)) * .8);
+    outgoingLight += diffuseColor.rgb * smoothstep(.3, .7, canto) * (1.0 - smoothstep(.78, .95, canto)) * .07;
+    outgoingLight *= mix(1.0, .78, smoothstep(.62, 1.0, canto));
+    #include <opaque_fragment>`);
+};
+vinilo.customProgramCacheKey = () => 'vinilo';
+const bases = [];
+function parte(geo, colorDe, padre) {
+  const pos = geo.attributes.position, col = new Float32Array(pos.count * 3), c = new THREE.Color();
+  for (let i = 0; i < pos.count; i++) { colorDe(pos.getX(i), pos.getY(i), pos.getZ(i), c); col[i * 3] = c.r; col[i * 3 + 1] = c.g; col[i * 3 + 2] = c.b; }
+  const color = new THREE.BufferAttribute(col, 3);
+  geo.setAttribute('color', color);
+  const grupo = new THREE.Group(); padre.add(grupo);
+  const base = new THREE.Mesh(geo, vinilo); grupo.add(base); bases.push(base);
+  base.castShadow = base.receiveShadow = true;
+  return grupo;
+}
+
+// ---------- Cuerpo: la cápsula ----------
+const RAD = .62, MED = .28, PZ = .9;   // radio, media longitud de la parte recta, aplastado de delante a atrás
+const SILUETA = { rad: RAD, med: MED, pz: PZ };   // la de la mayoría de los aspectos; alguno trae la suya
+const azul = new THREE.Color(AZUL), crema = new THREE.Color(CREMA);
+const raiz = new THREE.Group(); escena.add(raiz);
+const pivote = new THREE.Group(); pivote.position.y = .11; raiz.add(pivote);      // aplastar y balancearse desde abajo
+const torso = new THREE.Group(); torso.position.y = RAD + MED; pivote.add(torso);
+const geoCuerpo = new THREE.CapsuleGeometry(RAD, MED * 2, 20, 72, 48); geoCuerpo.scale(1, 1, PZ);
+parte(geoCuerpo, (x, y, z, c) => c.lerpColors(crema, azul, THREE.MathUtils.smoothstep(y, -.015, .015)), torso);
+const costura = new THREE.Mesh(new THREE.TorusGeometry(RAD, .013, 10, 120), new THREE.MeshStandardMaterial({ color: '#d5deec', roughness: .8 }));
+costura.rotation.x = Math.PI / 2; costura.scale.setScalar((RAD + .004) / RAD); costura.scale.y *= PZ; torso.add(costura);
+
+// Brazos y piernas
+// La primera columna de puntos del torneado y la última están en el mismo sitio: comparten normal para que no se vea la raya
+function cerrarNormales(normal, porColumna) {
+  const a = new THREE.Vector3(), b = new THREE.Vector3(), ultima = normal.count - porColumna;
+  for (let i = 0; i < porColumna; i++) {
+    a.fromBufferAttribute(normal, i).add(b.fromBufferAttribute(normal, ultima + i)).normalize();
+    normal.setXYZ(i, a.x, a.y, a.z); normal.setXYZ(ultima + i, a.x, a.y, a.z);
+  }
+}
+// Tornea un perfil suavizado con una curva que pasa por sus puntos, para que la silueta no tenga quiebros
+// En userData.conUV deja la misma forma con sus UV, abiertas por detrás, para exportarla
+function tornear(puntos, deformar) {
+  const perfil = new THREE.SplineCurve(puntos.map(([r, y]) => new THREE.Vector2(r, y))).getPoints(90);
+  for (const v of perfil) v.x = Math.max(v.x, .0001);
+  let g = new THREE.LatheGeometry(perfil, 64, Math.PI);
+  const p = g.attributes.position;
+  for (let i = 0; i < p.count; i++) deformar(p, i);
+  const conUV = g.clone(); conUV.computeVertexNormals(); cerrarNormales(conUV.attributes.normal, perfil.length);
+  g.deleteAttribute('normal'); g.deleteAttribute('uv');
+  g = mergeVertices(g, 1e-5);
+  g.computeVertexNormals();
+  g.userData.conUV = conUV;
+  return g;
+}
+// Brazo de una pieza, redondo: se estrecha un poco hacia la muñeca y acaba en una mano en forma de gota, algo adelantada
+const CODO = -.2;
+const geoBrazo = tornear([[.0001, -.54], [.035, -.535], [.065, -.52], [.088, -.498], [.103, -.467], [.109, -.43], [.104, -.38], [.09, -.33],
+    [.08, -.28], [.08, -.22], [.084, -.12], [.088, -.03], [.08, .02], [.05, .05], [.0001, .058]], (p, i) => {
+    const y = p.getY(i), mano = THREE.MathUtils.smoothstep(-y, .33, .43);
+    let z = p.getZ(i) * (1 - .1 * mano);
+    // Codo algo doblado: el antebrazo gira hacia delante, poco a poco para que no se note el pliegue
+    if (y < CODO + .06) {
+      const giro = .5 * THREE.MathUtils.smoothstep(CODO + .06 - y, 0, .12), dy = y - CODO;
+      p.setY(i, CODO + dy * Math.cos(giro) + z * Math.sin(giro));
+      z = -dy * Math.sin(giro) + z * Math.cos(giro);
+    }
+    p.setZ(i, z);
+  });
+// Los hombros salen por debajo de la costura, para que no la atraviesen
+const HOMBRO = -.03, ALTO_HOMBRO = -.1;   // respecto al radio del cuerpo y a su centro
+const brazos = [-1, 1].map(lado => {
+  const g = new THREE.Group(); g.position.set(lado * (RAD + HOMBRO), ALTO_HOMBRO, 0); torso.add(g);
+  const forma = new THREE.Group(); forma.scale.set(1.12, .68, 1.12); g.add(forma);
+  parte(geoBrazo.clone(), (x, y, z, c) => c.copy(azul), forma); return g;
+});
+// Patas: salen de dentro del cuerpo (no se les ve el remate de arriba) y acaban en una planta algo más ancha y adelantada
+const ALTO_CADERA = .44;
+// Perfil de una sola pieza: estrecha arriba, se ensancha y se redondea en la planta
+const geoPierna = tornear([[.0001, -.58], [.09, -.578], [.15, -.566], [.19, -.54], [.205, -.5], [.2, -.45], [.18, -.38], [.16, -.28], [.152, -.2], [.13, -.15], [.0001, -.13]], (p, i) => {
+  const y = p.getY(i), z = p.getZ(i), punta = THREE.MathUtils.smoothstep(-y, .36, .5);
+  p.setZ(i, z * (1 + .25 * punta) + .045 * punta);   // la puntera, un poco adelantada
+});
+const piernas = [-1, 1].map(lado => {
+  // Cortitas, casi juntas y con las puntas un poco hacia fuera
+  const g = new THREE.Group(); g.position.set(lado * .2, ALTO_CADERA, 0); g.scale.set(.88, .76, .88); g.rotation.y = lado * .2; raiz.add(g);
+  parte(geoPierna.clone(), (x, y, z, c) => c.copy(crema), g); return g;
+});
+// La de montaje: la de los brazos cambia cuando se esconden
+const ESCALA_DE_SITIO = new Map([...brazos, ...piernas].map(g => [g, g.scale.clone()]));
+
+// ---------- Cara ----------
+const Z = new THREE.Vector3(0, 0, 1), nTmp = new THREE.Vector3();
+// Coloca un objeto sobre la superficie de la cápsula, mirando hacia fuera
+function sobreSuperficie(obj, x, y, extra) {
+  const { rad, med, pz } = silueta();
+  const yc = THREE.MathUtils.clamp(y, -med, med), dy = y - yc;
+  const r = Math.sqrt(Math.max(rad * rad - dy * dy, 1e-4)), zz = Math.sqrt(Math.max(r * r - x * x, 1e-4));
+  nTmp.set(x, dy, zz / pz).normalize();
+  obj.position.set(x, y, zz * pz).addScaledVector(nTmp, extra);
+  obj.quaternion.setFromUnitVectors(Z, nTmp);
+}
+// Punto de la superficie a una altura y un ángulo alrededor del cuerpo, separado h por fuera
+function puntoDelCuerpo(ang, y, h, p) {
+  const yc = THREE.MathUtils.clamp(y, -MED, MED), dy = y - yc, r = Math.sqrt(Math.max(RAD * RAD - dy * dy, 1e-4));
+  nTmp.set(r * Math.sin(ang), dy, r * Math.cos(ang) / PZ).normalize();
+  return p.set(r * Math.sin(ang), y, r * Math.cos(ang) * PZ).addScaledVector(nTmp, h);
+}
+
+const matOjo = new THREE.MeshPhysicalMaterial({ color: '#1b1420', roughness: .12, clearcoat: 1 });
+// Sin la parte de atrás, que va metida en el cuerpo: en la cúpula de cristal se vería desde la espalda
+matOjo.onBeforeCompile = sh => {
+  sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying float vDelante;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvDelante = position.z;');
+  sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vDelante;').replace('void main() {', 'void main() {\n  if ( vDelante < - .004 ) discard;');
+};
+const matBlanco = new THREE.MeshBasicMaterial({ color: '#ffffff' });
+const matTinta = new THREE.MeshStandardMaterial({ color: TINTA, roughness: .5 });
+const geoCorazon = (() => {
+  const s = new THREE.Shape();
+  s.moveTo(5, 5); s.bezierCurveTo(5, 5, 4, 0, 0, 0); s.bezierCurveTo(-6, 0, -6, 7, -6, 7);
+  s.bezierCurveTo(-6, 11, -3, 15.4, 5, 19); s.bezierCurveTo(12, 15.4, 16, 11, 16, 7);
+  s.bezierCurveTo(16, 7, 16, 0, 10, 0); s.bezierCurveTo(7, 0, 5, 5, 5, 5);
+  const g = new THREE.ExtrudeGeometry(s, { depth: 3, bevelEnabled: true, bevelThickness: 1.5, bevelSize: 1, bevelSegments: 4 });
+  g.center(); g.rotateZ(Math.PI); g.scale(.0068, .0068, .0068); return g;
+})();
+const matCorazon = new THREE.MeshPhysicalMaterial({ color: '#ff3d6e', roughness: .25, clearcoat: 1 });
+// La lente del ojo tiene el centro metido en el cuerpo: solo asoma la parte delantera y no queda hueco por debajo
+const OJO_R = .094, OJO_Z = .0705, OJO_HUNDIDO = .032;
+const ojos = [-1, 1].map(lado => {
+  const g = new THREE.Group(); g.userData.parte = 'ojo'; torso.add(g);
+  const bola = new THREE.Group(); g.add(bola);
+  const negro = new THREE.Mesh(new THREE.SphereGeometry(OJO_R, 40, 24), matOjo); negro.scale.z = OJO_Z / OJO_R; bola.add(negro);
+  // Un brillo grande arriba hacia dentro y otro pequeño abajo hacia fuera, pegados a la lente
+  const sobreLaLente = (m, x, y) => { m.position.set(x, y, OJO_Z * Math.sqrt(1 - (x * x + y * y) / (OJO_R * OJO_R)) - .002); m.scale.z = .45; bola.add(m); };
+  sobreLaLente(new THREE.Mesh(new THREE.SphereGeometry(.029, 16, 10), matBlanco), -lado * .029, .035);
+  sobreLaLente(new THREE.Mesh(new THREE.SphereGeometry(.013, 12, 8), matBlanco), lado * .033, -.033);
+  const feliz = new THREE.Mesh(new THREE.TorusGeometry(.07, .017, 10, 28, Math.PI), matTinta); feliz.position.y = -.03; g.add(feliz);
+  const cerrado = new THREE.Mesh(new THREE.TorusGeometry(.07, .017, 10, 28, Math.PI), matTinta); cerrado.rotation.z = Math.PI; cerrado.position.y = .025; g.add(cerrado);
+  const corazon = new THREE.Mesh(geoCorazon, matCorazon); corazon.position.z = .01; g.add(corazon);
+  return { g, bola, feliz, cerrado, corazon, lado };
+});
+
+// Boca: entre media luna y elipse
+const boca = new THREE.Group(); torso.add(boca);
+const bocaDentro = new THREE.Group(); bocaDentro.scale.setScalar(.38); boca.add(bocaDentro);
+const bocaMalla = new THREE.Mesh(new THREE.BufferGeometry(), matTinta);
+const lengua = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshStandardMaterial({ color: '#ff7a9a', roughness: .6 })); lengua.position.z = .03;
+bocaDentro.add(bocaMalla, lengua);
+let firmaBoca = '';
+function rehacerBoca(cara, voz) {
+  // Mientras habla, la boca la mueve la voz: se abre con el volumen y se redondea en las oes y las ues
+  const k = voz.activa, conVoz = (x, y) => x + (y - x) * k;
+  const w = conVoz(cara.bocaW, .37 - .16 * voz.redonda), c = conVoz(cara.bocaCurva, .55), a = conVoz(Math.max(0, cara.bocaAbre), voz.abre),
+    r = conVoz(cara.bocaRedonda, voz.redonda * Math.min(1, voz.abre * 3)), s = cara.bocaSesgo * (1 - k), l = conVoz(THREE.MathUtils.clamp(cara.lengua, 0, 1), .5);
+  const firma = [w, c, a, r, s, l].map(v => v.toFixed(3)).join();
+  if (firma === firmaBoca) return;
+  firmaBoca = firma;
+  const ySup = -c * .2 + r * a * .35, yInf = -c * .2 - .12 - a * .45, cx = s * w * .15;
+  const q = (p0, k, p1, t) => (1 - t) * (1 - t) * p0 + 2 * (1 - t) * t * k + t * t * p1;
+  const ry = (ySup - yInf) / 4, cy = (ySup + yInf) / 4, rx = Math.max(w / 2, ry * .85), N = 28, pts = [];
+  const mezcla = (lx, ly, th) => pts.push(new THREE.Vector2(
+    THREE.MathUtils.lerp(lx, rx * Math.cos(th), r), THREE.MathUtils.lerp(ly, cy + ry * Math.sin(th), r)));
+  for (let i = 0; i <= N; i++) { const t = i / N; mezcla(q(-w / 2, cx, w / 2, t), q(-s * .06, ySup, s * .06, t), Math.PI - Math.PI * t); }
+  for (let i = 1; i < N; i++) { const t = 1 - i / N; mezcla(q(-w / 2, cx, w / 2, t), q(-s * .06, yInf, s * .06, t), -Math.PI * i / N); }
+  bocaMalla.geometry.dispose();
+  bocaMalla.geometry = new THREE.ExtrudeGeometry(new THREE.Shape(pts), { depth: .05, bevelEnabled: false });
+  lengua.geometry.dispose();
+  if (l > .02 && a > .08) {
+    const hueco = (ySup - yInf) / 2, rl = Math.min(.075, hueco * .42) * l, rxl = w * .24 * l + .001;
+    const e = new THREE.Shape(); e.absellipse(cx / 2, yInf / 2 + rl * .9, rxl, rl, 0, Math.PI * 2);
+    lengua.geometry = new THREE.ExtrudeGeometry(e, { depth: .03, bevelEnabled: false, curveSegments: 24 });
+  } else lengua.geometry = new THREE.BufferGeometry();
+}
+
+// Coloretes difuminados
+function manchaRedonda(paradas) {
+  const c = document.createElement('canvas'); c.width = c.height = 128;
+  const g = c.getContext('2d'), gr = g.createRadialGradient(64, 64, 0, 64, 64, 64);
+  for (const [donde, alfa] of paradas) gr.addColorStop(donde, `rgba(255,255,255,${alfa})`);
+  g.fillStyle = gr; g.fillRect(0, 0, 128, 128); return new THREE.CanvasTexture(c);
+}
+const texRubor = manchaRedonda([[0, 1], [.55, .6], [1, 0]]), texRuborNitido = manchaRedonda([[0, .9], [.7, .9], [.76, 0]]);
+const matRubor = new THREE.MeshBasicMaterial({ color: ROSA, map: texRubor, transparent: true, depthWrite: false });
+const mejillas = [-1, 1].map(lado => {
+  const g = new THREE.Group(), geo = new THREE.PlaneGeometry(.19, .11, 16, 8), q = geo.attributes.position;
+  for (let i = 0; i < q.count; i++) q.setZ(i, -(q.getX(i) ** 2) / (2 * .5));   // curvado como la mejilla
+  const m = new THREE.Mesh(geo, matRubor);
+  g.add(m); torso.add(g); g.userData.lado = lado; return g;
+});
+
+// La M bordada en la barriga, curvada sobre la cápsula
+const emblema = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshStandardMaterial({ color: AZUL_M, roughness: .75 }));
+torso.add(emblema);
+const formaM = (() => {
+  const svg = new SVGLoader().parse(`<svg xmlns="http://www.w3.org/2000/svg"><path d="${TRAZO_M}"/></svg>`);
+  const original = svg.paths[0].toShapes(true)[0], pts = [];
+  for (const p of original.getPoints(12)) {
+    const v = new THREE.Vector2((p.x - 187) * .0009, (112 - p.y) * .0009);
+    if (!pts.length || v.distanceTo(pts[pts.length - 1]) > 1e-5) pts.push(v);
+  }
+  if (pts[0].distanceTo(pts[pts.length - 1]) < 1e-5) pts.pop();
+  return new THREE.Shape(pts);
+})();
+// Cada punto de la M va a la superficie a su altura y sale por la normal: sigue la curva del cuerpo también hacia abajo
+function construirEmblema() {
+  let g = new THREE.ExtrudeGeometry(formaM, { depth: .003, bevelEnabled: true, bevelThickness: .003, bevelSize: .0025, bevelSegments: 3 });
+  // Triángulos pequeños antes de curvarla: los largos, de lado a lado del trazo, quedarían por debajo de la curva del cuerpo
+  g = new TessellateModifier(.012, 8).modify(g);
+  const p = g.attributes.position, v = new THREE.Vector3();
+  for (let i = 0; i < p.count; i++) {
+    const y = p.getY(i) - .4, yc = THREE.MathUtils.clamp(y, -MED, MED), r = Math.sqrt(Math.max(RAD * RAD - (y - yc) ** 2, 1e-4));
+    puntoDelCuerpo(p.getX(i) / r, y, p.getZ(i) - .001, v);
+    p.setXYZ(i, v.x, v.y, v.z);
+  }
+  // Los vértices compartidos se unen para que la luz pase suave de un triángulo a otro: si no, los triángulos largos de la cara se ven como rayas
+  g.deleteAttribute('normal'); g.deleteAttribute('uv');
+  const suave = mergeVertices(g, 1e-6);
+  suave.computeVertexNormals();
+  emblema.geometry.dispose(); emblema.geometry = suave;
+}
+
+// ---------- Logo que se escribe ----------
+const planoLogo = new THREE.Plane(new THREE.Vector3(-1, 0, 0), 2);
+const texLogo = new THREE.TextureLoader().load('data:image/png;base64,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');
+texLogo.colorSpace = THREE.SRGBColorSpace; texLogo.anisotropy = 8;
+const ANCHO_LOGO = 2.2;
+const logo = new THREE.Mesh(new THREE.PlaneGeometry(ANCHO_LOGO, ANCHO_LOGO * 262 / 1127),
+  new THREE.MeshBasicMaterial({ map: texLogo, color: AZUL_M, transparent: true, depthWrite: false, clippingPlanes: [planoLogo], toneMapped: false }));
+logo.position.set(0, 2.75, 0); escena.add(logo);
+const logoEstado = { v: 1 };
+
+// Sombra en el suelo
+const sombra = (() => {
+  const c = document.createElement('canvas'); c.width = c.height = 128;
+  const g = c.getContext('2d'), gr = g.createRadialGradient(64, 64, 0, 64, 64, 64);
+  gr.addColorStop(0, 'rgba(40,40,70,.9)'); gr.addColorStop(1, 'rgba(40,40,70,0)');
+  g.fillStyle = gr; g.fillRect(0, 0, 128, 128);
+  const m = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(c), transparent: true, depthWrite: false }));
+  m.rotation.x = -Math.PI / 2; escena.add(m); return m;
+})();
+
+// Los fondos que se pueden elegir, con los colores que hacen que el logo, la sombra y la ayuda se vean sobre cada uno.
+// sombra: tiñe la mancha del suelo; en el oscuro tiene que ser negra, o aclararía. fuerza: lo marcada que es
+// halo y charco: la luz del personaje, que también llega a la pared y al suelo
+const FONDOS = {
+  claro: { color: FONDO, logo: AZUL_M, sombra: '#ffffff', ayuda: '#3a4a6b', fuerza: .5 },
+  oscuro: { color: '#0f1833', logo: '#ffffff', sombra: '#000000', ayuda: '#c3d0ee', fuerza: .95, halo: '#2c4180', charco: .3 },
+};
+// Pared con un halo de luz arriba a la izquierda que se apaga hacia las esquinas. El grano evita que se vean escalones en el degradado
+function paredIluminada(color, halo) {
+  const c = document.createElement('canvas'); c.width = 1024; c.height = 640;
+  const g = c.getContext('2d'), a = new THREE.Color(halo), b = new THREE.Color(color), m = new THREE.Color(), gr = g.createRadialGradient(350, 300, 0, 350, 300, 700);
+  for (let i = 0; i <= 12; i++) gr.addColorStop(i / 12, `#${m.lerpColors(b, a, (1 - THREE.MathUtils.smoothstep(i / 12, 0, 1)) ** 1.3).getHexString()}`);
+  g.fillStyle = gr; g.fillRect(0, 0, c.width, c.height);
+  const im = g.getImageData(0, 0, c.width, c.height);
+  for (let i = 0; i < im.data.length; i += 4) { const n = (Math.random() - .5) * 3; for (let k = 0; k < 3; k++) im.data[i + k] += n; }
+  g.putImageData(im, 0, 0);
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t;
+}
+// Charco de luz en el suelo, alrededor del personaje
+const charco = (() => {
+  const m = new THREE.Mesh(new THREE.PlaneGeometry(7, 4.6), new THREE.MeshBasicMaterial({ map: manchaRedonda(Array.from({ length: 21 }, (_, i) => [i / 20, (Math.cos(Math.PI * i / 20) + 1) / 2])), color: '#6f86c4', transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false }));
+  m.rotation.x = -Math.PI / 2; m.position.set(0, .001, 0); m.renderOrder = -1; m.visible = false; escena.add(m); return m;
+})();
+let fondo = 'claro';
+function ponerFondo(n) {
+  const f = FONDOS[n]; fondo = n;
+  escena.background = f.halo ? f.pared ??= paredIluminada(f.color, f.halo) : new THREE.Color(f.color);
+  charco.visible = !!f.charco; charco.material.opacity = f.charco ?? 0;
+  iluminar(LUCES[modo]); logo.material.color.set(f.logo); sombra.material.color.set(f.sombra);
+  document.body.style.background = f.color; document.getElementById('ayuda').style.color = f.ayuda;
+}
+
+// El mate, con luz de estudio, sombras y sin contraluz para que el borde no se funda con el fondo.
+// El pelito ya trae las sombras de contacto horneadas: no necesita las proyectadas, que sobre el pelo salen con grano
+// La cápsula se ilumina solo con su entorno: son los reflejos los que le dan el brillo de gelatina
+const LUCES = {
+  suave: { entorno: envEstudio, ambiente: .8, sol: 1.5, relleno: .55, contraluz: 0, rebote: false, sombras: true },
+  pelito: { entorno: envEstudio, ambiente: .62, sol: 2, relleno: .3, contraluz: 2, rebote: true, sombras: false },
+  capsula: { entorno: envCapsula, ambiente: 1.1, sol: 0, relleno: 0, contraluz: 0, rebote: false, sombras: false },
+  fieltro: { entorno: envCapsula, ambiente: 1, sol: .7, relleno: .2, contraluz: 1, rebote: true, sombras: false },
+  esmalte: { entorno: envEsmalte, enOscuro: envEsmalteOscuro, ambiente: .9, sol: 0, relleno: 0, contraluz: 0, rebote: false, sombras: false },
+};
+let modo = 'suave';
+function iluminar(l) {
+  escena.environment = fondo === 'oscuro' && l.enOscuro || l.entorno; escena.environmentIntensity = l.ambiente;
+  sol.castShadow = l.sombras; sol.intensity = l.sol; relleno.intensity = l.relleno;
+  contraluz.visible = l.contraluz > 0; contraluz.intensity = l.contraluz;
+  rebote.visible = l.rebote;
+}
+async function aplicarModo(n) {
+  modo = n;
+  if (TELAS[n]) await (TELAS[n].carga ??= cargarTela(TELAS[n]));
+  if (modo !== n) return;   // mientras cargaba se ha elegido otro
+  iluminar(LUCES[n]);
+  matRubor.map = rasgos().rubor;
+  ponerColores(colores);   // por si se eligieron antes de que cargara
+  mostrarPiezas();
+}
+
+// ---------- Telas hechas en Blender ----------
+// Los scripts de blender/ hacen las piezas de pelito, de cápsula, de fieltro y de esmalte. Aquí se cuelgan al lado de las originales, y según el aspecto se ven
+// unas u otras: la cara y los gestos siguen siendo los mismos. Van en un .js en base64 porque un archivo abierto sin servidor no puede leer un .glb
+const casillaEmblema = document.getElementById('emblema');
+// boca y ojos: cuánto se separan del cuerpo, para que no los tape el pelo ni el cristal; tamOjo, altoMejilla, tamMejilla y rubor: otros rasgos de la cara
+// silueta: el radio, la media longitud recta y el aplastado del cuerpo, si no son los de siempre
+// brazos: hasta dónde se levantan, y cuánto se adelantan, se separan y suben al hacerlo, para que las manos no choquen con la cúpula ni con las orejas; escondidos: solo salen al levantarse
+const CARA_DE_SERIE = { ojos: 0, boca: -.012, tamOjo: 1, altoMejilla: .165, tamMejilla: 1, rubor: texRubor };
+const SIN_TOPE = { tope: Math.PI, adelante: 0, fuera: 0, sube: 0 };
+const TELAS = {
+  pelito: { archivo: 'pelito.js', variable: 'PELITO', boca: -.004, piezas: [] },
+  capsula: { archivo: 'capsula.js', variable: 'CAPSULA', piezas: [] },
+  fieltro: { archivo: 'fieltro.js', variable: 'FIELTRO', ojos: .026, boca: -.004, brazos: { ...SIN_TOPE, tope: 2.42, adelante: .5, fuera: .04 }, piezas: [] },
+  esmalte: { archivo: 'esmalte.js', variable: 'ESMALTE', silueta: { rad: .53, med: .44, pz: .97 }, brazos: { tope: Infinity, adelante: .1, fuera: .067, sube: .12, escondidos: true }, tamOjo: 1.14, altoMejilla: .128, tamMejilla: .8, rubor: texRuborNitido, piezas: [] },
+};
+function rasgos() { return { ...CARA_DE_SERIE, ...TELAS[modo] }; }
+function silueta() { return TELAS[modo]?.silueta ?? SILUETA; }
+function leerScript(src) {
+  return new Promise((ok, mal) => {
+    const s = document.createElement('script'); s.src = src; s.onload = ok; s.onerror = () => mal(new Error('No se ha podido leer ' + src));
+    document.head.append(s);
+  });
+}
+async function cargarTela(tela) {
+  await leerScript(tela.archivo);
+  const bytes = Uint8Array.from(atob(window[tela.variable]), ch => ch.charCodeAt(0)); delete window[tela.variable];
+  const { scene } = await new GLTFLoader().parseAsync(bytes.buffer, '');
+  const sitios = { Costura: torso, Emblema_M: torso, Brazo_R: brazos[0], Brazo_L: brazos[1], Pierna_R: piernas[0], Pierna_L: piernas[1], Cuerpo: torso };
+  const piezas = Object.keys(sitios).map(n => scene.getObjectByName(n)).filter(Boolean);
+  for (const p of piezas) colgarTela(p, sitios[p.name]);
+  tela.piezas = piezas;
+}
+function prepararPelo(m) {
+  if (m.material?.name !== 'Pelusa') return;
+  m.renderOrder = -1;   // los coloretes, encima
+  if (m.material.alphaTest > 0) difuminarPelo(m.material);
+}
+// En el archivo cada capa recorta los pelos en seco, para que se vea en cualquier visor. Aquí se funden: la textura dice lo alto que es cada pelo
+// y el alfa de cada capa, a qué altura está (umbral / altura). Las capas van de dentro afuera en la malla, así que se mezclan en orden
+function difuminarPelo(material) {
+  const umbral = material.alphaTest.toFixed(4);
+  Object.assign(material, { alphaTest: 0, transparent: true, depthWrite: false });
+  material.onBeforeCompile = sh => {
+    sh.fragmentShader = sh.fragmentShader.replace('#include <color_fragment>', `
+      float capa = ${umbral} / vColor.a;
+      diffuseColor.rgb *= vColor.rgb;
+      diffuseColor.a = smoothstep( capa - .22, capa + .12, diffuseColor.a ) * .85;`);
+  };
+  material.customProgramCacheKey = () => 'pelo';
+}
+// La cúpula de fieltro.py. El cristal se ve más en los bordes y en los reflejos que de frente, y el fondo brilla más en el centro:
+// las dos cosas dependen de desde dónde se mira, y eso no cabe en el archivo
+const pulso = { value: 0 };
+const CUPULA = {
+  // Encima del fondo solo se suma el reflejo, sin el velo blanco de un material corriente
+  Cristal: ['#include <opaque_fragment>', `
+    float canto = 1.0 - abs( dot( normal, normalize( vViewPosition ) ) );
+    float borde = .85 * pow( canto, 2.6 );
+    vec3 colorBorde = mix( vec3( .02, .62, .74 ), vec3( .6, .97, 1.0 ), smoothstep( .72, .98, canto ) );
+    diffuseColor.a = clamp( borde + dot( totalSpecular, vec3( .33 ) ) * 1.3, .001, .96 );
+    outgoingLight = ( colorBorde * borde + totalSpecular * 1.3 ) / diffuseColor.a;
+    #include <opaque_fragment>`],
+  Ceja: ['#include <opaque_fragment>', `
+    float canto = 1.0 - abs( dot( normal, normalize( vViewPosition ) ) );
+    float cuerpo = .38 + .5 * smoothstep( .3, .9, canto );
+    diffuseColor.a = clamp( cuerpo + dot( totalSpecular, vec3( .33 ) ) * 2.0, .001, .97 );
+    outgoingLight = ( mix( vec3( .3, .92, 1.0 ), vec3( .0, .2, .42 ), smoothstep( .35, .95, canto ) ) * cuerpo + totalSpecular * 2.0 ) / diffuseColor.a;
+    #include <opaque_fragment>`],
+  Fondo_cupula: ['#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+    float deFrente = abs( dot( normalize( vNormal ), normalize( vViewPosition ) ) );
+    totalEmissiveRadiance *= mix( vec3( .5, .72, .86 ), vec3( 1.0, 1.06, 1.04 ), smoothstep( .25, 1.0, deFrente ) );`],
+  Chispa: ['#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+    totalEmissiveRadiance *= 1.1 + .25 * sin( uReloj * 2.2 + dot( vSitio, vec3( 31.0, 47.0, 23.0 ) ) );`],
+};
+function prepararCupula(m) {
+  const nombre = m.material?.name.replace(/^(Chispa|Ceja)_.*/, '$1');
+  if (!CUPULA[nombre]) return;
+  const [donde, codigo] = CUPULA[nombre];
+  if (m.material.transparent) { m.renderOrder = -1; m.material.depthWrite = false; }   // los coloretes, encima
+  m.material.onBeforeCompile = sh => {
+    sh.uniforms.uReloj = pulso;
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vSitio;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvSitio = position;');
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vSitio; uniform float uReloj;').replace(donde, codigo);
+  };
+  m.material.customProgramCacheKey = () => 'cupula' + nombre;
+}
+// Las piezas de la cúpula que se mueven: las chispas flotan despacio y las cejas acompañan a la expresión
+const cupula = { chispas: [], cejas: [] };
+// Un resplandor alrededor de cada chispa; en las rayas, varios seguidos
+function resplandor(chispas) {
+  const sitios = new Map();
+  chispas.traverse(m => {
+    const p = m.geometry?.attributes.position;
+    for (let i = 0; i < (p?.count ?? 0); i++) sitios.set([p.getX(i), p.getY(i), p.getZ(i)].map(v => Math.round(v * 60)).join(), new THREE.Vector3().fromBufferAttribute(p, i));
+  });
+  const c = document.createElement('canvas'); c.width = c.height = 64;
+  const g = c.getContext('2d'), d = g.createRadialGradient(32, 32, 0, 32, 32, 32);
+  d.addColorStop(0, 'rgba(190,255,255,.75)'); d.addColorStop(.3, 'rgba(120,240,255,.25)'); d.addColorStop(1, 'rgba(90,220,255,0)');
+  g.fillStyle = d; g.fillRect(0, 0, 64, 64);
+  const halos = new THREE.Points(new THREE.BufferGeometry().setFromPoints([...sitios.values()]),
+    new THREE.PointsMaterial({ map: new THREE.CanvasTexture(c), size: .045, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }));
+  halos.renderOrder = -2;   // detrás del cristal
+  return halos;
+}
+function apuntarCupula(pieza) {
+  const chispas = pieza.getObjectByName('Chispas');
+  if (!chispas) return;
+  chispas.add(resplandor(chispas));
+  cupula.chispas.push(chispas);
+  cupula.cejas.push({ g: pieza.getObjectByName('Ceja_L'), lado: 1 }, { g: pieza.getObjectByName('Ceja_R'), lado: -1 });
+}
+function moverChispas(t) {
+  pulso.value = t;
+  for (const c of cupula.chispas) c.rotation.y = t * .07;
+}
+function colocarCejas(cara, ox, oy) {
+  for (const { g, lado } of cupula.cejas) {
+    sobreSuperficie(g, lado * .25 + ox, .425 + oy + (cara.ojoTam - 1) * .16 + cara.cejaSube, .006);
+    g.rotateZ(lado * cara.ceja);
+  }
+}
+// La cara la pone la página: del cuerpo de Blender solo se queda la tela
+function quitarCara(pieza) {
+  for (const h of [...pieza.children]) if (/^(Ojo|Boca|Mejilla)/.test(h.name)) h.removeFromParent();
+}
+function colgarTela(pieza, sitio) {
+  quitarCara(pieza);
+  for (const preparar of [prepararPelo, prepararCupula]) pieza.traverse(preparar);
+  apuntarCupula(pieza);
+  pieza.visible = false;   // la enseña mostrarPiezas, si al acabar de cargar sigue siendo el aspecto elegido
+  sitio.add(pieza);
+  if (sitio !== torso) {   // el origen ya es la articulación, y la escala la trae aplicada
+    pieza.position.set(0, 0, 0); pieza.quaternion.identity();
+    const { x, y, z } = ESCALA_DE_SITIO.get(sitio); pieza.scale.set(1 / x, 1 / y, 1 / z);
+  } else if (pieza.name === 'Cuerpo') pieza.position.set(0, 0, 0);
+}
+// Los colores del esmalte. La clara es la que viene de Blender; la oscura, para temas oscuros, es la misma invertida: la tiñe sin perder las sombras horneadas
+const COLORES = {
+  clara: { cabeza: '#6ba8fb', cuerpo: CREMA, m: '#2463dc' },
+  oscura: { cabeza: CREMA, cuerpo: AZUL_M, m: CREMA },
+};
+const PARTE = { Cuerpo: 'cabeza', Brazo_L: 'cabeza', Brazo_R: 'cabeza', Esmalte_cuerpo: 'cuerpo', Pierna_L: 'cuerpo', Pierna_R: 'cuerpo', Emblema_M: 'm' };
+let colores = 'clara';
+function tenir(malla) {
+  const parte = PARTE[malla.name]; if (!parte) return;
+  const { material } = malla, de = new THREE.Color(COLORES.clara[parte]), a = new THREE.Color(COLORES[colores][parte]);
+  const original = material.userData.color ??= material.color.clone();
+  material.color.setRGB(original.r * a.r / de.r, original.g * a.g / de.g, original.b * a.b / de.b);
+}
+function ponerColores(n) {
+  colores = n;
+  for (const pieza of TELAS.esmalte.piezas) pieza.traverse(tenir);
+}
+function mostrarPiezas() {
+  const conM = casillaEmblema.checked, original = !TELAS[modo];
+  for (const m of [...bases, costura]) m.visible = original;
+  emblema.visible = original && conM;
+  for (const [n, tela] of Object.entries(TELAS)) for (const p of tela.piezas) p.visible = n === modo && (conM || p.name !== 'Emblema_M');
+}
+aplicarModo('suave');
+construirEmblema();
+
+// ---------- Estado ----------
+const REPOSO = { x: 0, y: 0, ry: 0, rz: 0, rx: 0, esc: 1, sx: 1, sy: 1, brazoIz: 0, brazoDe: 0, brazoIzX: 0, brazoDeX: 0, piernaIz: 0, piernaDe: 0, respira: 1 };
+const E = { ...REPOSO };
+// ceja: cuánto se inclina hacia dentro (positivo, de pillo o enfado; negativo, de pena); cejaSube: cuánto se levanta
+const CARA = { ceja: .12, cejaSube: 0, abre: 1, felizL: 0, felizR: 0, cerrado: 0, ojoTam: 1, amor: 0, bocaW: .34, bocaCurva: .55, bocaAbre: 0, bocaRedonda: 0, bocaSesgo: 0, lengua: 0, rubor: .8, miraX: 0, miraY: 0 };
+const C = { ...CARA };
+const EXPRESIONES = {
+  neutral: {},
+  contenta: { ceja: -.05, cejaSube: .02, bocaW: .4, bocaCurva: .9, bocaAbre: .18, lengua: .6, rubor: 1 },
+  risa: { ceja: -.08, cejaSube: .03, felizL: 1, felizR: 1, bocaW: .42, bocaCurva: 1, bocaAbre: .8, lengua: 1, rubor: 1.2 },
+  sorpresa: { ceja: -.1, cejaSube: .03, ojoTam: 1.35, bocaW: .2, bocaCurva: 0, bocaAbre: .55, bocaRedonda: 1, rubor: .4 },
+  triste: { ceja: -.42, ojoTam: .92, bocaW: .3, bocaCurva: -.6, rubor: .3, miraY: -.6 },
+  preocupada: { ceja: -.32, cejaSube: .01, ojoTam: 1.1, bocaW: .28, bocaCurva: -.3, bocaSesgo: .5, bocaAbre: .05, rubor: .5, miraX: .4 },
+  picara: { ceja: .34, cejaSube: -.01, felizR: 1, bocaW: .34, bocaCurva: .7, bocaSesgo: .8, rubor: 1, miraX: .3 },
+  sueno: { ceja: -.12, cejaSube: -.02, cerrado: 1, bocaW: .2, bocaCurva: .1, bocaAbre: .14, bocaRedonda: .6, rubor: .5 },
+  enamorada: { ceja: -.15, cejaSube: .04, amor: 1, bocaW: .42, bocaCurva: .9, bocaAbre: .25, lengua: .4, rubor: 1.4 },
+};
+let exprBase = 'neutral';
+function expresion(nombre, dur = .35) {
+  gsap.to(C, { ...CARA, ...EXPRESIONES[nombre], duration: dur, ease: 'power2.out', overwrite: 'auto' });
+}
+
+// ---------- Efectos ----------
+function burbuja(texto, color = AZUL_M, { dx = .6, dur = 1.6, tam = .5 } = {}) {
+  const c = document.createElement('canvas'); c.width = c.height = 128;
+  const g = c.getContext('2d');
+  g.font = 'bold 96px "Segoe UI", system-ui, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
+  g.lineWidth = 12; g.strokeStyle = '#ffffff'; g.strokeText(texto, 64, 70); g.fillStyle = color; g.fillText(texto, 64, 70);
+  const tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace;
+  const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, depthWrite: false }));
+  s.position.copy(raiz.localToWorld(new THREE.Vector3(.7, 2.5, .3)));
+  s.scale.setScalar(tam); escena.add(s);
+  gsap.timeline({ onComplete: () => { escena.remove(s); tex.dispose(); s.material.dispose(); } })
+    .from(s.scale, { x: 0, y: 0, duration: .3, ease: 'back.out(3)' })
+    .to(s.position, { y: '+=0.9', x: '+=' + dx, duration: dur, ease: 'sine.out' }, 0)
+    .to(s.material, { opacity: 0, duration: .5 }, dur - .5);
+}
+const confeti = [];
+const geoPapel = new THREE.PlaneGeometry(.09, .055);
+const matsPapel = [AZUL, ROSA, '#ffd23f', '#3ccf8e', '#ffffff', AZUL_M].map(c => new THREE.MeshBasicMaterial({ color: c, side: THREE.DoubleSide }));
+function lanzarConfeti(n = 110) {
+  for (let i = 0; i < n; i++) {
+    const m = new THREE.Mesh(geoPapel, matsPapel[i % matsPapel.length]);
+    m.position.set(E.x + (Math.random() - .5) * .8, E.y + 2.3, (Math.random() - .5) * .4);
+    m.userData = { v: new THREE.Vector3((Math.random() - .5) * 6, 2.5 + Math.random() * 4.5, (Math.random() - .5) * 3), giro: new THREE.Vector3(Math.random() * 12, Math.random() * 12, 0), vida: 3.2 };
+    escena.add(m); confeti.push(m);
+  }
+}
+
+// ---------- Gestos ----------
+function andar(tl, dir, n, largo = .5) {
+  for (let i = 0; i < n; i++) {
+    const de = i % 2 === 1, pierna = de ? 'piernaDe' : 'piernaIz';
+    tl.to(E, { x: '+=' + (largo * dir), rz: de ? .09 : -.09, y: .05, [pierna]: .15, brazoIzX: de ? .55 : -.55, brazoDeX: de ? -.55 : .55, duration: .16, ease: 'sine.out' })
+      .to(E, { y: 0, [pierna]: 0, duration: .14, ease: 'sine.in' });
+  }
+}
+const GESTOS = {
+  entrada(tl) {
+    tl.call(() => expresion('neutral', .1));
+    andar(tl, 1, Math.round(-E.x / PASO_ENTRADA), PASO_ENTRADA);
+    tl.to(E, { x: 0, ry: 0, rz: 0, brazoIzX: 0, brazoDeX: 0, duration: .35, ease: 'power2.out' })
+      .to(E, { sy: .93, sx: 1.05, duration: .14 })
+      .to(E, { sy: 1, sx: 1, duration: .55, ease: 'elastic.out(1,.4)' })
+      .to(logoEstado, { v: 1, duration: 1.1, ease: 'power1.inOut' }, '-=.45')
+      .call(() => expresion('risa', .3), null, '-=.5')
+      .to(E, { brazoDe: 2.3, rz: -.03, duration: .35, ease: 'back.out(1.6)' }, '<')
+      .to(E, { brazoDe: 1.85, duration: .2, yoyo: true, repeat: 5, ease: 'sine.inOut' })
+      .to(E, { brazoDe: 0, rz: 0, duration: .45, ease: 'power2.inOut' });
+  },
+  saludar(tl) {
+    tl.call(() => expresion('risa', .3))
+      .to(E, { brazoDe: 2.3, rz: -.03, duration: .35, ease: 'back.out(1.6)' })
+      .to(E, { brazoDe: 1.85, duration: .2, yoyo: true, repeat: 5, ease: 'sine.inOut' })
+      .to(E, { brazoDe: 0, rz: 0, duration: .45, ease: 'power2.inOut' });
+  },
+  saltar(tl) {
+    tl.to(E, { sy: .84, sx: 1.08, brazoIz: .3, brazoDe: .3, duration: .18, ease: 'power2.out' })
+      .call(() => expresion('sorpresa', .15))
+      .to(E, { y: 1.1, sy: 1.1, sx: .94, brazoIz: 1.6, brazoDe: 1.6, piernaIz: .08, piernaDe: .08, duration: .36, ease: 'power2.out' })
+      .to(E, { sy: 1, sx: 1, duration: .15 }, '-=.15')
+      .call(() => expresion('risa', .2))
+      .to(E, { y: 0, brazoIz: .6, brazoDe: .6, piernaIz: 0, piernaDe: 0, duration: .32, ease: 'power2.in' })
+      .to(E, { sy: .8, sx: 1.12, duration: .08 })
+      .to(E, { sy: 1, sx: 1, brazoIz: 0, brazoDe: 0, duration: .7, ease: 'elastic.out(1,.35)' });
+  },
+  bailar(tl) {
+    tl.call(() => expresion('risa'));
+    for (let i = 0; i < 8; i++) {
+      const s = i % 2 ? 1 : -1;
+      tl.to(E, { rz: .12 * s, ry: .3 * s, y: .12, brazoIz: s < 0 ? 2.2 : .3, brazoDe: s > 0 ? 2.2 : .3, piernaIz: s < 0 ? .12 : 0, piernaDe: s > 0 ? .12 : 0, sy: 1.04, sx: .98, duration: .2, ease: 'power2.out' })
+        .to(C, { miraX: .5 * s, duration: .2 }, '<')
+        .to(E, { y: 0, piernaIz: 0, piernaDe: 0, sy: .95, sx: 1.03, duration: .18, ease: 'power2.in' });
+    }
+    tl.to(E, { rz: 0, ry: 0, brazoIz: 1.4, brazoDe: 1.4, sy: .88, sx: 1.06, duration: .15 })
+      .to(C, { miraX: 0, duration: .15 }, '<')
+      .to(E, { ry: Math.PI * 2, y: .6, sy: 1.08, sx: .95, duration: .55, ease: 'power2.out' })
+      .to(E, { y: 0, duration: .3, ease: 'power2.in' })
+      .set(E, { ry: 0 })
+      .to(E, { sy: .84, sx: 1.1, duration: .08 })
+      .to(E, { sy: 1, sx: 1, brazoIz: 0, brazoDe: 0, duration: .6, ease: 'elastic.out(1,.4)' });
+  },
+  celebrar(tl) {
+    tl.call(() => expresion('risa'))
+      .to(E, { sy: .8, sx: 1.1, brazoIz: .4, brazoDe: .4, duration: .22, ease: 'power2.out' })
+      .to(E, { y: 1.5, sy: 1.12, sx: .92, ry: Math.PI * 2, brazoIz: 2.1, brazoDe: 2.1, duration: .6, ease: 'power2.out' })
+      .call(() => lanzarConfeti(), null, '-=.2')
+      .to(E, { sy: 1, sx: 1, duration: .2 }, '-=.2')
+      .to(E, { y: 0, duration: .42, ease: 'power2.in' })
+      .set(E, { ry: 0 })
+      .to(E, { sy: .8, sx: 1.12, duration: .08 })
+      .to(E, { sy: 1, sx: 1, brazoIz: 0, brazoDe: 0, duration: .8, ease: 'elastic.out(1,.3)' })
+      .call(() => expresion('contenta'), null, '-=.5');
+  },
+  si(tl) {
+    tl.call(() => expresion('contenta'));
+    for (let i = 0; i < 2; i++) {
+      tl.to(E, { rx: .16, sy: .97, duration: .18, ease: 'power2.out' }).to(C, { miraY: -.6, duration: .18 }, '<')
+        .to(E, { rx: -.03, sy: 1, duration: .22, ease: 'power2.inOut' }).to(C, { miraY: 0, duration: .22 }, '<');
+    }
+    tl.to(E, { rx: 0, duration: .35, ease: 'back.out(2)' });
+  },
+  no(tl) {
+    tl.call(() => expresion('preocupada'))
+      .to(E, { ry: .36, duration: .16, ease: 'sine.out' }).to(C, { miraX: -.7, duration: .16 }, '<')
+      .to(E, { ry: -.36, duration: .3, ease: 'sine.inOut' }).to(C, { miraX: .7, duration: .3 }, '<')
+      .to(E, { ry: .22, duration: .26, ease: 'sine.inOut' }).to(C, { miraX: -.5, duration: .26 }, '<')
+      .to(E, { ry: -.12, duration: .22, ease: 'sine.inOut' })
+      .to(E, { ry: 0, duration: .25, ease: 'sine.out' }).to(C, { miraX: 0, duration: .25 }, '<');
+  },
+  caminar(tl) {
+    tl.call(() => expresion('contenta'))
+      .to(E, { ry: .85, duration: .3, ease: 'power2.out' });
+    andar(tl, 1, 4, .4);
+    tl.to(E, { ry: -.85, rz: 0, brazoIzX: 0, brazoDeX: 0, duration: .35, ease: 'power2.inOut' });
+    andar(tl, -1, 4, .4);
+    tl.to(E, { ry: 0, rz: 0, brazoIzX: 0, brazoDeX: 0, duration: .35, ease: 'power2.out' });
+  },
+  susto(tl) {
+    tl.call(() => expresion('sorpresa', .08))
+      .to(E, { y: .4, x: -.3, sy: 1.12, sx: .92, brazoIz: 1.5, brazoDe: 1.5, duration: .16, ease: 'power3.out' })
+      .to(E, { y: 0, sy: 1, sx: 1, duration: .22, ease: 'power2.in' })
+      .to(E, { rz: .035, duration: .04, yoyo: true, repeat: 17, ease: 'sine.inOut' })
+      .call(() => expresion('preocupada', .3))
+      .to(E, { rz: 0, brazoIz: 0, brazoDe: 0, duration: .4 })
+      .to(E, { x: 0, duration: .5, ease: 'power2.inOut' });
+  },
+  dormirse(tl) {
+    tl.call(() => expresion('sueno', .9))
+      .to(E, { respira: 3.5, rz: .06, brazoIz: -.12, brazoDe: -.12, duration: 1.2, ease: 'sine.inOut' })
+      .call(() => burbuja('Z', '#5b7fc7', { dx: .5, tam: .35 }))
+      .call(() => burbuja('Z', '#5b7fc7', { dx: .6, tam: .45 }), null, '+=.7')
+      .call(() => burbuja('Z', '#5b7fc7', { dx: .7, tam: .55 }), null, '+=.7')
+      .to({}, { duration: 1.4 })
+      .call(() => expresion('sorpresa', .1))
+      .to(E, { respira: 1, rz: 0, y: .3, sy: 1.1, sx: .93, brazoIz: 1, brazoDe: 1, duration: .15, ease: 'power3.out' })
+      .to(E, { y: 0, sy: 1, sx: 1, brazoIz: 0, brazoDe: 0, duration: .45, ease: 'bounce.out' })
+      .call(() => expresion('contenta', .4));
+  },
+  toma(tl) {
+    tl.call(() => expresion('contenta', .2));
+    for (let i = 0; i < 2; i++) {
+      tl.to(E, { brazoIz: 2.05, brazoDe: 2.05, y: .35, sy: 1.08, sx: .95, duration: .2, ease: 'power2.out' })
+        .to(E, { y: 0, sy: .92, sx: 1.05, brazoIz: 1.5, brazoDe: 1.5, duration: .18, ease: 'power2.in' });
+    }
+    tl.call(() => { expresion('risa', .2); burbuja('✓', '#1aa260', { dx: .4, dur: 1.4, tam: .6 }); lanzarConfeti(45); })
+      .to(E, { sy: 1, sx: 1, duration: .3, ease: 'back.out(2)' })
+      .to(E, { brazoIz: 0, brazoDe: 0, duration: .5, ease: 'power2.inOut' }, '+=.6');
+  },
+  guino(tl) {
+    tl.to(C, { felizR: 1, bocaSesgo: .7, bocaCurva: .8, rubor: 1.2, duration: .12 })
+      .to(E, { y: .15, sy: 1.05, sx: .97, duration: .15, ease: 'power2.out' }, '<')
+      .to(E, { y: 0, sy: 1, sx: 1, duration: .35, ease: 'bounce.out' })
+      .to(C, { felizR: 0, duration: .18 }, '+=.25');
+  },
+};
+
+// La entrada empieza fuera de la pantalla y sin logo; se coloca de golpe para que no asome antes en el centro.
+// Cuanto más ancha es la pantalla, desde más lejos y con más pasos
+const PASO_ENTRADA = .525;
+function pasosDeEntrada() {
+  const mitad = controles.getDistance() * Math.tan(THREE.MathUtils.degToRad(camara.fov / 2)) * camara.aspect;
+  const borde = mitad * (1 - 2 * camara.view.offsetX / innerWidth);
+  return Math.max(8, Math.ceil((borde + 1.1) / PASO_ENTRADA));   // 1.1: lo que ocupa a cada lado con su sombra
+}
+function salirDeEscena() { Object.assign(E, REPOSO, { x: -pasosDeEntrada() * PASO_ENTRADA, ry: .85 }); logoEstado.v = 0; }
+let gesto = null, vuelta = null;
+function hacer(nombre, alAcabar) {
+  gesto?.kill(); vuelta?.kill();
+  gsap.killTweensOf([E, C, logoEstado]);
+  logoEstado.v = 1;
+  const tl = gsap.timeline({
+    onComplete() {
+      gesto = null;
+      gsap.to(E, { ...REPOSO, duration: .4, ease: 'power2.out' });
+      vuelta = gsap.delayedCall(.7, () => expresion(exprBase, .5));
+      alAcabar?.();
+    },
+  });
+  if (nombre === 'entrada') salirDeEscena();
+  else tl.to(E, { ...REPOSO, duration: .2, ease: 'power2.out' });
+  GESTOS[nombre](tl);
+  gesto = tl;
+}
+
+// ---------- Hablar ----------
+const habla = { abre: 0, redonda: 0, activa: 0 };
+let audioCtx = null, fuenteVoz = null, pistaVoz = null, sintetica = null;
+
+// Del WAV saca, cada 10 ms, cuánto abrir la boca (por el volumen) y cuánto redondearla
+// (pocos cruces por cero con voz fuerte suenan a o/u; muchos, a i/e o a consonantes como la s)
+function leerWav(base64) {
+  const bytes = Uint8Array.from(atob(base64), ch => ch.charCodeAt(0)), dv = new DataView(bytes.buffer);
+  const tasa = dv.getUint32(24, true);
+  let i = 12;
+  while (i < bytes.length - 8 && String.fromCharCode(...bytes.subarray(i, i + 4)) !== 'data') i += 8 + dv.getUint32(i + 4, true);
+  const n = Math.floor(dv.getUint32(i + 4, true) / 2), muestras = new Float32Array(n);
+  for (let j = 0; j < n; j++) muestras[j] = dv.getInt16(i + 8 + j * 2, true) / 32768;
+  const paso = Math.round(tasa * .01), crudos = [];
+  for (let j = 0; j < n; j += paso) {
+    const a = Math.max(0, j - paso), b = Math.min(n, j + 2 * paso);
+    let e = 0, z = 0;
+    for (let q = a; q < b; q++) { e += muestras[q] * muestras[q]; if (q > a && (muestras[q] >= 0) !== (muestras[q - 1] >= 0)) z++; }
+    crudos.push({ e: Math.sqrt(e / (b - a)), z: z / (b - a) });
+  }
+  const energias = crudos.map(f => f.e).sort((x, y) => x - y), tope = energias[Math.floor(energias.length * .95)] || 1;
+  const cruces = crudos.filter(f => f.e > tope * .3).map(f => f.z).sort((x, y) => x - y);
+  const zBajo = cruces[Math.floor(cruces.length * .15)] ?? 0, zAlto = cruces[Math.floor(cruces.length * .7)] ?? 1;
+  const marcos = crudos.map(f => {
+    const nivel = Math.min(f.e / tope, 1.2);
+    return {
+      abre: Math.pow(Math.max(0, (nivel - .08) / .92), .7),
+      redonda: nivel > .3 ? .8 * THREE.MathUtils.clamp((zAlto - f.z) / Math.max(zAlto - zBajo, 1e-4), 0, 1) : 0,
+    };
+  });
+  return { muestras, tasa, marcos };
+}
+const pistas = [];
+
+function pararVoz() {
+  if (fuenteVoz) { fuenteVoz.onended = null; fuenteVoz.stop(); fuenteVoz = null; }
+  pistaVoz = null;
+  if (sintetica) { sintetica = null; speechSynthesis.cancel(); }
+}
+function decirFrase(i) {
+  const v = window.VOCES?.[i];
+  if (!v) return;
+  pararVoz();
+  audioCtx ??= new AudioContext();
+  audioCtx.resume();
+  const pista = pistas[i] ??= leerWav(v.wav);
+  const buffer = audioCtx.createBuffer(1, pista.muestras.length, pista.tasa);
+  buffer.copyToChannel(pista.muestras, 0);
+  const fuente = audioCtx.createBufferSource(); fuente.buffer = buffer; fuente.connect(audioCtx.destination);
+  // Si la frase lleva cara, la pone mientras habla y al acabar vuelve a la que tenía
+  fuente.onended = () => { if (fuenteVoz === fuente) { fuenteVoz = null; pistaVoz = null; if (v.cara) expresion(exprBase); } };
+  fuente.start();
+  fuenteVoz = fuente;
+  pistaVoz = { marcos: pista.marcos, inicio: audioCtx.currentTime };
+  if (v.cara) expresion(v.cara);
+  if (v.gesto) hacer(v.gesto);
+}
+
+// Con la voz del navegador no se puede leer el audio: la boca sigue las sílabas de cada palabra a medida que la dice
+const VOCALES = { a: [1, 0], á: [1, 0], e: [.7, 0], é: [.7, 0], i: [.45, 0], í: [.45, 0], o: [.75, 1], ó: [.75, 1], u: [.5, 1], ú: [.5, 1], ü: [.5, 1] };
+const silabasDe = texto => (texto.toLowerCase().match(/[aeiouáéíóúü]+/g) ?? []).map(g => {
+  const [abre, redonda] = VOCALES[[...g].find(ch => 'aáoó'.includes(ch)) ?? g[0]];
+  return { abre, redonda };
+});
+let vozNavegador = null;
+function elegirVoz() {
+  const voces = speechSynthesis.getVoices();
+  vozNavegador = voces.find(v => v.lang === 'es-ES' && /natural|online/i.test(v.name)) ?? voces.find(v => v.lang === 'es-ES') ?? voces.find(v => v.lang.startsWith('es')) ?? null;
+}
+if ('speechSynthesis' in window) { elegirVoz(); speechSynthesis.addEventListener('voiceschanged', elegirVoz); }
+function decirTexto(texto) {
+  texto = texto.trim();
+  if (!texto || !('speechSynthesis' in window)) return;
+  pararVoz();
+  const u = new SpeechSynthesisUtterance(texto);
+  u.lang = 'es-ES'; if (vozNavegador) u.voice = vozNavegador;
+  u.pitch = 1.25; u.rate = 1.02;
+  const estado = { silabas: silabasDe(texto), t: 0, hablando: false };
+  u.onstart = () => { estado.hablando = true; estado.t = 0; };
+  u.onboundary = e => {
+    if (e.name && e.name !== 'word') return;
+    const palabra = texto.slice(e.charIndex).match(/^[\p{L}\d]+/u)?.[0] ?? '';
+    estado.silabas = silabasDe(palabra); estado.t = 0;
+  };
+  u.onend = u.onerror = () => { if (sintetica === estado) sintetica = null; };
+  sintetica = estado;
+  speechSynthesis.speak(u);
+}
+
+const SILABAS_POR_SEGUNDO = 6;
+function moverBocaAlHablar(dt) {
+  let abre = 0, redonda = 0, hablando = 0;
+  if (pistaVoz) {
+    const latencia = (audioCtx.outputLatency || 0) + (audioCtx.baseLatency || 0);
+    const m = pistaVoz.marcos[Math.floor((audioCtx.currentTime - pistaVoz.inicio - latencia) * 100)];
+    if (m) ({ abre, redonda } = m);
+    hablando = 1;
+  } else if (sintetica && (sintetica.hablando || speechSynthesis.speaking)) {
+    sintetica.t += dt;
+    const pos = sintetica.t * SILABAS_POR_SEGUNDO, s = sintetica.silabas[Math.floor(pos)];
+    if (s) { abre = s.abre * Math.sin(Math.PI * (pos % 1)) * .9; redonda = s.redonda; }
+    hablando = 1;
+  }
+  habla.abre += (abre - habla.abre) * Math.min(1, dt * 28);
+  habla.redonda += (redonda - habla.redonda) * Math.min(1, dt * 14);
+  habla.activa += (hablando - habla.activa) * Math.min(1, dt * 10);
+}
+
+// ---------- Panel ----------
+const NOMBRES_EXPR = { neutral: 'Neutral', contenta: 'Contenta', risa: 'Risa', sorpresa: 'Sorpresa', triste: 'Triste', preocupada: 'Preocupada', picara: 'Pícara', sueno: 'Sueño', enamorada: 'Enamorada' };
+const NOMBRES_GESTOS = { entrada: 'Entrada (como el vídeo)', saludar: 'Saludar', saltar: 'Saltar', bailar: 'Bailar', celebrar: 'Celebrar', si: 'Decir sí', no: 'Decir no', caminar: 'Caminar', susto: 'Susto', dormirse: 'Dormirse', toma: '¡Toma hecha!' };
+const NOMBRES_MODO = { esmalte: 'Esmalte', capsula: 'Cápsula', fieltro: 'Cristal y fieltro', suave: '3D mate', pelito: 'Pelito' };
+function botones(id, nombres, alPulsar, marcar) {
+  const caja = document.getElementById(id);
+  for (const [clave, texto] of Object.entries(nombres)) {
+    const b = document.createElement('button'); b.textContent = texto; b.dataset.clave = clave;
+    b.onclick = () => {
+      if (marcar) caja.querySelectorAll('button').forEach(x => x.classList.toggle('activo', x === b));
+      alPulsar(clave);
+    };
+    caja.append(b);
+  }
+  if (marcar) caja.querySelector('button').classList.add('activo');
+}
+botones('fondos', { claro: 'Claro', oscuro: 'Oscuro' }, ponerFondo, true);
+botones('colores', { clara: 'Clara', oscura: 'Oscura' }, ponerColores, true);
+botones('expresiones', NOMBRES_EXPR, n => { exprBase = n; expresion(n); }, true);
+botones('gestos', NOMBRES_GESTOS, n => hacer(n), false);
+botones('frases', Object.fromEntries((window.VOCES ?? []).map((v, i) => [i, v.boton])), i => decirFrase(+i), false);
+const cajaTexto = document.getElementById('texto');
+document.getElementById('decir').onclick = () => decirTexto(cajaTexto.value);
+cajaTexto.addEventListener('keydown', e => { if (e.key === 'Enter') decirTexto(cajaTexto.value); });
+botones('materiales', NOMBRES_MODO, aplicarModo, true);
+const seguirRaton = document.getElementById('raton');
+document.getElementById('logo').onchange = e => { logo.visible = e.target.checked; };
+casillaEmblema.onchange = mostrarPiezas;
+document.getElementById('girar').onchange = e => { controles.autoRotate = e.target.checked; };
+function vistaDeFrente(dur = .8) {
+  controles.autoRotate = false; document.getElementById('girar').checked = false;
+  gsap.to(camara.position, { x: VISTA.x, y: VISTA.y, z: VISTA.z, duration: dur, ease: 'power2.inOut' });
+  gsap.to(controles.target, { x: CENTRO.x, y: CENTRO.y, z: CENTRO.z, duration: dur, ease: 'power2.inOut' });
+}
+document.getElementById('vista').onclick = () => vistaDeFrente();
+
+// Grabar la entrada: el lienzo a vídeo con MediaRecorder
+// Chrome graba el lienzo 3D con los colores en un rango y la etiqueta de otro: al reproducirlo, los claros se queman.
+// Pasando cada imagen por un lienzo 2D, los guarda bien
+function copiaParaGrabar() {
+  const origen = renderer.domElement, copia = document.createElement('canvas'), g = copia.getContext('2d', { alpha: false });
+  copia.width = origen.width; copia.height = origen.height;
+  trasPintar = () => g.drawImage(origen, 0, 0, copia.width, copia.height);
+  return copia;
+}
+const botonGrabar = document.getElementById('grabar');
+botonGrabar.onclick = () => {
+  const tipo = ['video/mp4;codecs=avc1', 'video/mp4', 'video/webm;codecs=vp9', 'video/webm'].find(t => MediaRecorder.isTypeSupported(t));
+  if (!tipo) { botonGrabar.textContent = 'Este navegador no puede grabar'; return; }
+  botonGrabar.disabled = true; botonGrabar.textContent = 'Grabando…';
+  centrar = true; ajustar(); vistaDeFrente(.01);
+  const rec = new MediaRecorder(copiaParaGrabar().captureStream(60), { mimeType: tipo, videoBitsPerSecond: 12_000_000 });
+  const trozos = [];
+  rec.ondataavailable = e => { if (e.data.size) trozos.push(e.data); };
+  rec.onstop = () => {
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob(trozos, { type: tipo }));
+    a.download = 'medime-entrada.' + (tipo.startsWith('video/mp4') ? 'mp4' : 'webm');
+    a.click();
+    trasPintar = () => {}; centrar = false; ajustar();
+    botonGrabar.disabled = false; botonGrabar.textContent = 'Grabar la entrada en vídeo';
+  };
+  setTimeout(() => { rec.start(); hacer('entrada', () => setTimeout(() => rec.stop(), 1200)); }, 300);
+};
+
+// Ratón: mirada y guiño al pulsarla
+const raton = new THREE.Vector2(), rayo = new THREE.Raycaster(), alPulsar = new THREE.Vector2();
+const aNdc = e => new THREE.Vector2(e.clientX / innerWidth * 2 - 1, -(e.clientY / innerHeight) * 2 + 1);
+addEventListener('pointermove', e => raton.copy(aNdc(e)));
+renderer.domElement.addEventListener('pointerdown', e => alPulsar.set(e.clientX, e.clientY));
+renderer.domElement.addEventListener('pointerup', e => {
+  if (Math.hypot(e.clientX - alPulsar.x, e.clientY - alPulsar.y) > 5) return;
+  rayo.setFromCamera(aNdc(e), camara);
+  if (rayo.intersectObjects(bases).length) hacer('guino');
+});
+
+// ---------- Pose ----------
+// Las manos que se esconden salen del costado según se levantan, pasándose un poco de tamaño: un pequeño rebote
+function asomar(alzado) {
+  const t = THREE.MathUtils.clamp(alzado - .4, 0, 1) - 1;
+  return 1 + 2.7 * t ** 3 + 1.7 * t ** 2;
+}
+function girarBrazo(g, lado, alzado, paso) {
+  const { tope, adelante, fuera, sube, escondidos } = TELAS[modo]?.brazos ?? SIN_TOPE, alto = THREE.MathUtils.smoothstep(alzado, .8, 1.8);
+  g.position.x = lado * (silueta().rad + HOMBRO + fuera * alto); g.position.y = ALTO_HOMBRO + sube * alto;
+  const sale = escondidos ? asomar(alzado) : 1;
+  g.visible = sale > .01; g.scale.setScalar(Math.max(sale, .01));
+  g.rotation.set(paso + .22 + adelante * alto, 0, lado * Math.min(.3 + alzado, tope));
+}
+// Coloca el cuerpo según el estado; resp y vaiven son la respiración y el balanceo de este momento
+function colocarCuerpo(e, resp = 0, vaiven = 0) {
+  raiz.position.set(e.x, e.y, 0);
+  raiz.rotation.y = e.ry;
+  torso.position.y = silueta().rad + silueta().med;
+  raiz.scale.setScalar(Math.max(e.esc, .001));
+  pivote.rotation.set(e.rx, 0, e.rz + vaiven);
+  pivote.scale.set(e.sx * (1 - resp * .5), e.sy * (1 + resp), e.sx * (1 - resp * .5));
+  girarBrazo(brazos[0], -1, e.brazoIz, e.brazoIzX);
+  girarBrazo(brazos[1], 1, e.brazoDe, e.brazoDeX);
+  piernas[0].position.y = ALTO_CADERA + e.piernaIz; piernas[0].rotation.x = -e.piernaIz * 1.6;
+  piernas[1].position.y = ALTO_CADERA + e.piernaDe; piernas[1].rotation.x = -e.piernaDe * 1.6;
+}
+function colocarCara(cara, mirada, voz, parpadeo, latido) {
+  const ox = mirada.x * .06, oy = mirada.y * .045, rasgo = rasgos();
+  for (const o of ojos) {
+    sobreSuperficie(o.g, o.lado * .24 + ox, .275 + oy, rasgo.ojos); o.g.scale.setScalar(rasgo.tamOjo);
+    const fe = THREE.MathUtils.clamp(o.lado < 0 ? cara.felizL : cara.felizR, 0, 1);
+    const ce = THREE.MathUtils.clamp(cara.cerrado, 0, 1), am = THREE.MathUtils.clamp(cara.amor, 0, 1);
+    const visible = 1 - Math.max(fe, ce, am);
+    const abre = Math.max(cara.abre * (1 - parpadeo), .08);
+    o.bola.scale.set(cara.ojoTam * visible + .001, cara.ojoTam * visible * abre + .001, cara.ojoTam * visible + .001);
+    o.bola.visible = visible > .01;
+    o.bola.position.set(mirada.x * .012, mirada.y * .012, -OJO_HUNDIDO);
+    o.feliz.scale.setScalar(fe + .001); o.feliz.visible = fe > .01;
+    o.cerrado.scale.setScalar(ce * (1 - fe) + .001); o.cerrado.visible = ce > .01;
+    o.corazon.scale.setScalar(1.25 * am * (1 + .08 * latido) + .001); o.corazon.visible = am > .01;
+  }
+  colocarCejas(cara, ox, oy);
+  sobreSuperficie(boca, ox * .8, .158 + oy * .8, rasgo.boca);
+  rehacerBoca(cara, voz);
+  for (const m of mejillas) {
+    sobreSuperficie(m, m.userData.lado * .31 + ox * .7, rasgo.altoMejilla + oy * .7, .004);
+    m.scale.setScalar((.8 + .3 * Math.min(cara.rubor, 1.5)) * rasgo.tamMejilla);
+  }
+  matRubor.opacity = .85 * Math.min(cara.rubor, 1);
+}
+
+// ---------- Exportar a Blender ----------
+// El personaje en pose neutra, en un GLB: cada pieza es un objeto con nombre, con UV, sin escala y con el origen en su articulación.
+// El acabado de vinilo es un shader de esta página y no cabe en el archivo: van solo los colores y el brillo
+const SIN_VOZ = { abre: 0, redonda: 0, activa: 0 };
+const SIN_MIRADA = new THREE.Vector2();
+// UV vistas de frente, para las piezas casi planas
+function uvDeFrente(geo) {
+  geo.computeBoundingBox();
+  const p = geo.attributes.position, { min, max } = geo.boundingBox, uv = new Float32Array(p.count * 2);
+  for (let i = 0; i < p.count; i++) {
+    uv[i * 2] = (p.getX(i) - min.x) / (max.x - min.x);
+    uv[i * 2 + 1] = (p.getY(i) - min.y) / (max.y - min.y);
+  }
+  geo.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+  return geo;
+}
+// Azul arriba y crema abajo. El cambio cae justo en la mitad de las UV del cuerpo, debajo de la costura
+function texturaDelCuerpo() {
+  const c = document.createElement('canvas'); c.width = c.height = 1024;
+  const g = c.getContext('2d');
+  g.fillStyle = AZUL; g.fillRect(0, 0, 1024, 512); g.fillStyle = CREMA; g.fillRect(0, 512, 1024, 512);
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t;
+}
+function materialesParaBlender() {
+  const mate = datos => new THREE.MeshStandardMaterial({ roughness: .62, ...datos });
+  const m = {
+    Cuerpo: mate({ map: texturaDelCuerpo() }), Azul: mate({ color: AZUL }), Crema: mate({ color: CREMA }), Costura: costura.material.clone(),
+    Ojo: matOjo.clone(), Brillo: mate({ color: '#ffffff', roughness: .3 }), Boca: matTinta.clone(), Emblema: emblema.material.clone(),
+    Mejilla: mate({ color: ROSA, map: texRubor, transparent: true, opacity: matRubor.opacity }),
+  };
+  for (const [nombre, material] of Object.entries(m)) material.name = nombre;
+  return m;
+}
+// Copia una malla y la cuelga de su padre. El origen y el giro los pone eje; la escala queda aplicada a la geometría
+function piezaParaBlender(nombre, malla, material, padre, eje = malla, geo = malla.geometry.clone()) {
+  const m = new THREE.Mesh(geo, material); m.name = nombre;
+  eje.matrixWorld.decompose(m.position, m.quaternion, new THREE.Vector3());
+  m.updateMatrixWorld();
+  geo.applyMatrix4(m.matrixWorld.clone().invert().multiply(malla.matrixWorld));
+  geo.deleteAttribute('color');   // el color va en el material
+  const uv = geo.attributes.uv;   // en los polos de la cápsula three.js se sale medio segmento
+  for (let i = 0; i < uv.count; i++) uv.setX(i, THREE.MathUtils.clamp(uv.getX(i), 0, 1));
+  padre.attach(m); m.scale.setScalar(1);
+  return m;
+}
+function copiaParaBlender() {
+  const puesto = modo; modo = 'suave';   // con las medidas originales, sea cual sea el aspecto
+  try { return copiarPiezas(); } finally { modo = puesto; }
+}
+function copiarPiezas() {
+  // El siguiente fotograma vuelve a poner la pose que tenía
+  colocarCuerpo(REPOSO); colocarCara(CARA, SIN_MIRADA, SIN_VOZ, 0, 0);
+  raiz.updateMatrixWorld(true);
+  const M = materialesParaBlender(), copia = new THREE.Group(); copia.name = 'Pastilla';
+  const mallaDe = g => bases.find(b => { let p = b; while (p && p !== g) p = p.parent; return p; });
+  // Mira hacia +Z: su izquierda son las X positivas. Con _L y _R, Blender sabe hacer simetría
+  const lados = ['_R', '_L'];
+  const cuerpo = piezaParaBlender('Cuerpo', bases[0], M.Cuerpo, copia);
+  piezaParaBlender('Costura', costura, M.Costura, cuerpo);
+  const extremidad = (nombre, material, padre) => (g, i) => {
+    const malla = mallaDe(g);
+    piezaParaBlender(nombre + lados[i], malla, material, padre, g, malla.geometry.userData.conUV.clone());
+  };
+  brazos.forEach(extremidad('Brazo', M.Azul, cuerpo));
+  piernas.forEach(extremidad('Pierna', M.Crema, copia));
+  ojos.forEach(({ bola }, i) => {
+    const [negro, grande, pequeno] = bola.children, ojo = piezaParaBlender('Ojo' + lados[i], negro, M.Ojo, cuerpo);
+    piezaParaBlender('Brillo_grande' + lados[i], grande, M.Brillo, ojo);
+    piezaParaBlender('Brillo_pequeno' + lados[i], pequeno, M.Brillo, ojo);
+  });
+  mejillas.forEach((g, i) => piezaParaBlender('Mejilla' + lados[i], g.children[0], M.Mejilla, cuerpo));
+  piezaParaBlender('Boca', bocaMalla, M.Boca, cuerpo, boca, uvDeFrente(bocaMalla.geometry.clone()));
+  piezaParaBlender('Emblema_M', emblema, M.Emblema, cuerpo, emblema, uvDeFrente(emblema.geometry.clone()));
+  return copia;
+}
+const exportarBlender = async () => new GLTFExporter().parseAsync(copiaParaBlender(), { binary: true, trs: true });
+
+const botonBlender = document.getElementById('blender');
+botonBlender.onclick = async () => {
+  const texto = botonBlender.textContent;
+  botonBlender.disabled = true; botonBlender.textContent = 'Exportando…';
+  try {
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([await exportarBlender()], { type: 'model/gltf-binary' }));
+    a.download = 'medime-pastilla.glb';
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 10_000);
+  } finally { botonBlender.disabled = false; botonBlender.textContent = texto; }
+};
+
+// ---------- Bucle ----------
+const reloj = new THREE.Timer();
+const ladeo = { v: 0 }, parp = { v: 0 }, mira = new THREE.Vector2(), sacada = new THREE.Vector2(), cab = new THREE.Vector3();
+let proximoParpadeo = 2.5, proximaSacada = 1.5, proximaInclinacion = 4;
+
+function animar(ms) {
+  reloj.update(ms);
+  const dt = Math.min(reloj.getDelta(), .05), t = reloj.getElapsed();
+
+  proximoParpadeo -= dt;
+  if (proximoParpadeo < 0) {
+    proximoParpadeo = 2.2 + Math.random() * 3.5;
+    gsap.to(parp, { v: 1, duration: .07, yoyo: true, repeat: Math.random() < .2 ? 3 : 1, ease: 'sine.inOut' });
+  }
+  // De vez en cuando ladea la cabeza un momento, como un cachorro
+  proximaInclinacion -= dt;
+  if (proximaInclinacion < 0) {
+    proximaInclinacion = 6 + Math.random() * 5;
+    gsap.timeline().to(ladeo, { v: (Math.random() < .5 ? -1 : 1) * .09, duration: .45, ease: 'back.out(2)' })
+      .to(ladeo, { v: 0, duration: .6, ease: 'sine.inOut' }, '+=1.1');
+  }
+  proximaSacada -= dt;
+  if (proximaSacada < 0) { proximaSacada = 1.2 + Math.random() * 2.8; sacada.set((Math.random() - .5) * .5, (Math.random() - .5) * .3); }
+
+  // Cuerpo
+  const resp = Math.sin(t * 2.1 / Math.sqrt(E.respira)) * .012 * E.respira;
+  colocarCuerpo(E, resp, ladeo.v + Math.sin(t * 1.3) * .012);
+  sol.target.position.set(E.x, 1.1, 0); sol.position.set(E.x + 1.2, 6.5, 5);
+
+  const s = 1 - Math.min(E.y / 2.5, .6);
+  sombra.position.set(E.x, .002, 0);
+  sombra.scale.set(2.1 * s, 1.5 * s, 1);
+  sombra.material.opacity = s * FONDOS[fondo].fuerza;
+
+  // Mirada
+  let mx = C.miraX + sacada.x, my = C.miraY + sacada.y;
+  if (seguirRaton.checked) {
+    cab.set(0, .45, .6); torso.localToWorld(cab).project(camara);
+    mx = THREE.MathUtils.clamp((raton.x - cab.x) * 2.5, -1, 1);
+    my = THREE.MathUtils.clamp((raton.y - cab.y) * 2.5, -1, 1);
+  }
+  const k = Math.min(1, dt * 14);
+  mira.x += (mx - mira.x) * k; mira.y += (my - mira.y) * k;
+
+  // Cara
+  moverBocaAlHablar(dt); moverChispas(t);
+  colocarCara(C, mira, habla, parp.v, Math.sin(t * 9));
+
+  // Logo
+  planoLogo.constant = logo.position.x - ANCHO_LOGO / 2 - .05 + (ANCHO_LOGO + .1) * logoEstado.v;
+
+  // Confeti
+  for (let i = confeti.length - 1; i >= 0; i--) {
+    const m = confeti[i], u = m.userData;
+    u.v.y -= 7 * dt; u.v.multiplyScalar(1 - 1.4 * dt);
+    m.position.addScaledVector(u.v, dt);
+    m.rotation.x += u.giro.x * dt; m.rotation.y += u.giro.y * dt;
+    u.vida -= dt;
+    if (u.vida < 0 || m.position.y < -.05) { escena.remove(m); confeti.splice(i, 1); }
+  }
+
+  controles.update();
+  renderer.render(escena, camara);
+}
+let trasPintar = () => {};   // lo que haya que hacer con cada imagen recién pintada
+renderer.setAnimationLoop(t => { animar(t); trasPintar(); });
+
+window.medi = Object.assign(medi, { decirFrase, decirTexto, habla, hacer, expresion, aplicarModo, exportarBlender, bases, E, C, camara, controles, escena, renderer, contraluz, sol, relleno, rebote });
+
+// Se abre con el esmalte. El personaje no se ve hasta que está lista, para que no asome antes otro aspecto
+async function empezar() {
+  raiz.visible = false; salirDeEscena();   // también se aparta la sombra, que no va con él
+  try { await aplicarModo('esmalte'); } catch (e) {
+    console.warn(e);
+    document.querySelector('#materiales [data-clave=suave]').click();
+  }
+  raiz.visible = true;
+  hacer('entrada');
+}
+window.medi.listo = empezar();
+
+// Incrustada: la página de fuera le manda los gestos y lo que va diciendo, para mover la boca. La voz es de la página
+const ORDENES = {
+  gesto: n => { if (GESTOS[n]) hacer(n); },
+  cara(n) { exprBase = EXPRESIONES[n] ? n : 'neutral'; expresion(exprBase); },
+  boca(texto) { sintetica = texto ? { silabas: silabasDe(texto), t: 0, hablando: true } : null; },
+};
+if (INCRUSTADA) {
+  logo.visible = false; controles.enabled = false;
+  camara.position.set(0, 1.45, 6.1); controles.target.set(0, 1.2, 0);   // más cerca, que sale en pequeño
+  addEventListener('message', e => { if (e.source === parent) ORDENES[e.data?.orden]?.(String(e.data.valor ?? '')); });
+  const crear = window.crearMundo ?? window.crearAnimo;
+  if (crear) medi.mundo = crear({ THREE, gsap, escena, camara, controles, renderer, E, REPOSO, GESTOS, ORDENES, expresion, hacer, telas: () => TELAS.esmalte.piezas, PARTE, COLORES: COLORES.clara });
+  // Con llaves: si el aviso es lo que devuelve la función, Safari no dice que lo envía este marco y la página de fuera lo descarta
+  window.medi.listo.then(() => { parent.postMessage({ medime: 'listo' }, '*'); });
+}
+</script>
+</body>
+</html>

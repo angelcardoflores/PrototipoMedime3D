@@ -1,0 +1,139 @@
+/* La visita. Los colores de cada momento, --tinta y --crema los pone paleta.js. La misma luz y la misma letra que vivo.css, en lo que deja libre el navegador. Las medidas salen de #app, no de la ventana */
+:root{--ease:cubic-bezier(.2,.9,.3,1.15)}
+*{box-sizing:border-box;margin:0;-webkit-tap-highlight-color:transparent}
+[hidden]{display:none!important}
+html,body{height:100%;overflow:hidden}
+body{display:flex;flex-direction:column;background:var(--tinta);color:var(--tinta);font-family:'Bricolage Grotesque',system-ui,sans-serif;font-weight:500;line-height:1.28}
+button{font:inherit;color:inherit;border:0;cursor:pointer;touch-action:manipulation}
+button:focus-visible{outline:4px solid #2459d6;outline-offset:3px}
+
+#prueba{flex:none;display:flex;align-items:center;gap:10px;padding:6px 10px;color:#fff;font-size:15px}
+#prueba p{flex:none}
+#prueba{overflow-x:auto;scrollbar-width:none}
+#prueba div{flex:none;display:flex;gap:6px}
+#prueba button{flex:none;min-height:44px;padding:4px 14px;border-radius:22px;background:#ffffff1f;color:#fff;line-height:1.15;text-align:left;white-space:nowrap}
+#prueba button[aria-pressed=true]{background:#fff;color:var(--tinta);font-weight:700}
+
+/* Publicada (preparar-movil.mjs): sin el menú de la prueba, y sin meterse bajo la muesca del móvil */
+[data-solo] #prueba{display:none}
+[data-solo] #todo{padding-top:env(safe-area-inset-top)}[data-solo] #app #premio{margin-top:env(safe-area-inset-top)}
+
+#app{position:relative;flex:1;min-height:0;width:100%;max-width:480px;margin:0 auto;overflow:hidden;background:var(--calma-bajo);container-type:size}
+#fondos,#fondos i,#escena{position:absolute;inset:0;width:100%;height:100%;border:0;pointer-events:none}
+#fondos i{opacity:0;transition:opacity .7s}
+/* Cada toma, con la luz de su hora: amanecer, mañana, mediodía, atardecer y noche */
+#fondos .ayunas{background:linear-gradient(var(--ayunas-cielo),var(--ayunas-bajo) 80%)}
+#fondos .desayuno{background:linear-gradient(var(--desayuno-cielo),var(--desayuno-bajo) 80%)}
+#fondos .comida{background:linear-gradient(var(--comida-cielo),var(--comida-bajo) 80%)}
+#fondos .cena{background:linear-gradient(var(--cena-cielo),var(--cena-bajo) 80%)}
+#fondos .calma{background:linear-gradient(var(--calma-cielo),var(--calma-bajo) 80%)}
+#fondos .oro{background:linear-gradient(var(--oro-cielo),var(--oro-bajo) 80%)}
+#fondos .noche{background:linear-gradient(var(--noche-cielo),var(--noche-medio) 45%,var(--noche-bajo) 78%)}
+/* La tarjeta, como un cristal del color de cada toma: más luz arriba y un filo en la curva. Es opaca: el desenfoque de verdad sobre el 3D iría a tirones, y se vería a Medimé detrás del texto.
+   tarjeta: su color. suave: los botones y lo señalado. fuerte y sobre: el botón principal */
+#app{--tarjeta:var(--crema);--suave:#f5dfbf;--fuerte:var(--tinta);--sobre:#fff;--texto:var(--tinta);--luz-arriba:#fff0;--luz-abajo:#fff0;--filo:#fff0;--voz:var(--crema)}
+#app[data-personaje=pastilla]{--tarjeta:var(--calma-tarjeta);--suave:var(--calma-suave);--luz-arriba:#ffffffa6;--luz-abajo:#ffffff4d;--filo:#fff;--voz:#ffffffa6}
+#app[data-personaje=pastilla][data-luz=ayunas]{--tarjeta:var(--ayunas-tarjeta);--suave:var(--ayunas-suave)}
+#app[data-personaje=pastilla][data-luz=desayuno]{--tarjeta:var(--desayuno-tarjeta);--suave:var(--desayuno-suave)}
+#app[data-personaje=pastilla][data-luz=comida]{--tarjeta:var(--comida-tarjeta);--suave:var(--comida-suave)}
+#app[data-personaje=pastilla][data-luz=cena]{--tarjeta:var(--cena-tarjeta);--suave:var(--cena-suave)}
+#app[data-personaje=pastilla][data-luz=noche]{--tarjeta:var(--noche-tarjeta);--suave:#ffffff1a;--fuerte:var(--crema);--sobre:var(--tinta);--texto:var(--crema);--luz-arriba:#ffffff17;--luz-abajo:#ffffff08;--filo:#ffffff73;--voz:#ffffff2b}
+#app[data-personaje=pastilla][data-animo=oro]{--tarjeta:var(--oro-tarjeta);--suave:var(--oro-suave)}
+
+/* Las estrellas se reparten entre la cabecera y la tarjeta (--cielo: dónde empieza ella) */
+.estrella{position:absolute;left:var(--x);top:calc(64px + (var(--cielo,460px) - 64px)*var(--y));width:var(--t);height:var(--t);transform:translate(-50%,0);fill:#ffe9b0;opacity:var(--luz)}
+[data-luz=noche] .estrella{animation:titila 4.500s calc(var(--y)*-9s) ease-in-out infinite}
+[data-luz=ayunas] .ayunas,[data-luz=desayuno] .desayuno,[data-luz=comida] .comida,[data-luz=cena] .cena,[data-luz=noche] .noche,[data-animo=oro] .oro,:is([data-animo=calma],[data-animo=senala],[data-animo=posar]) .calma{opacity:1!important}
+
+/* El día: una franja pegada al arco de la tarjeta, con un tramo por toma. De cristal hasta que se consigue; entonces se pinta de lado a lado */
+[data-toma=ayunas]{--color:var(--ayunas-franja)}[data-toma=desayuno]{--color:var(--desayuno-franja)}[data-toma=comida]{--color:var(--comida-franja)}[data-toma=cena]{--color:var(--cena-franja)}[data-toma=noche]{--color:var(--noche-franja)}
+#pegatinas{position:absolute;pointer-events:none;left:0;right:0}
+#pegatinas i{position:absolute;inset:0;background:#ffffff52}
+#pegatinas i::before{content:'';position:absolute;top:0;bottom:0;left:var(--de);width:var(--largo);background:var(--color);transform:scaleX(0);transform-origin:left;transition:transform .8s .35s cubic-bezier(.5,0,.2,1)}
+#pegatinas .hecha::before{transform:none}
+#pegatinas svg{position:absolute;left:var(--x);top:var(--y);width:var(--d);height:var(--d);transform:translate(-50%,-50%) rotate(var(--giro));color:var(--tinta);opacity:.5;transition:opacity .8s .35s,color .8s .35s}
+#pegatinas .hecha svg{opacity:.75}
+#pegatinas .hecha[data-toma=noche] svg,#app[data-luz=noche] #pegatinas i:not(.hecha) svg{color:#fff;opacity:.85}
+:is([data-pantalla=dia],[data-personaje=cara]) #pegatinas{display:none}
+#app[data-luz=noche] #pegatinas i{background:#ffffff33}
+:is(#pegatinas,#tomas) svg{fill:none;stroke:currentColor;stroke-width:2.300;stroke-linecap:round;stroke-linejoin:round}
+#app #tomas .hecha[data-toma=noche] svg{color:#fff}
+#progreso{display:block;width:100%;height:100%;background:none;border-radius:34px}
+
+#todo{position:relative;height:100%;display:flex;flex-direction:column}
+header{flex:none;display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:68px;padding:8px 16px 8px 20px}
+#cabecera{font-size:30px;font-weight:800;letter-spacing:-1px}
+#cabecera{transition:color .7s}#app:not([data-personaje=cara])[data-luz=noche] :is(#cabecera,#voz){color:var(--crema)}
+#voz{flex:none;width:52px;height:52px;border-radius:26px;background:var(--voz);display:grid;place-items:center;transition:background-color .7s}
+#voz svg{width:26px;fill:none;stroke:currentColor;stroke-width:2.4;stroke-linecap:round;stroke-linejoin:round}
+#hueco{position:relative;flex:1 1 0;min-height:128px}
+
+/* El borde, en una sola curva, como el cuerpo de la cara */
+#tarjeta{position:relative;flex:0 1 auto;min-height:0;display:flex;flex-direction:column;gap:14px;padding:24px 20px calc(16px + env(safe-area-inset-bottom));border-radius:50% 50% 0 0/20px 20px 0 0;/* 20: CURVA en visita.js */color:var(--texto);background:linear-gradient(var(--luz-arriba),var(--luz-abajo)) var(--tarjeta);box-shadow:inset 0 2px 0 var(--filo);transition:background-color .7s,color .7s}
+#tarjeta.entra{animation:sube .45s var(--ease)}
+#tarjeta>*{flex:none}
+#titulo{font-size:clamp(29px,8.6cqw,36px);line-height:1.04;font-weight:800;letter-spacing:-1.1px;overflow-wrap:anywhere}
+#texto{margin-top:6px;font-size:22px}
+[data-pantalla=escucha] #texto{font-size:20px}
+
+/* Con muchas medicinas se desplaza la lista, y los botones se quedan a la vista */
+#tarjeta #lista{flex:0 1 auto;min-height:96px;overflow:hidden auto;padding:0;list-style:none;overscroll-behavior:contain}
+#lista li,#lista button{display:flex;align-items:center;gap:12px;width:100%;text-align:left}
+#lista li{padding:8px 0;border-top:2px solid var(--suave)}#lista li:first-child{border-top:0}
+#lista .corta{padding:3px 0;border:0}
+/* El resumen, en dos columnas: entra entero y deja sitio a la celebración */
+[data-pantalla=conseguido] #lista{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));column-gap:10px;min-height:72px}
+[data-pantalla=conseguido] #tarjeta #lista:not(:has(li:nth-child(5))){flex:none;min-height:0}[data-pantalla=conseguido] #lista li:only-child{grid-column:1/-1}
+#lista .corta{gap:8px}#lista .corta svg{width:32px;height:32px}#lista .corta b{font-size:20px;letter-spacing:-.3px;overflow-wrap:anywhere}
+#lista li:has(button){padding:3px 0;border:0}
+#lista button{min-height:54px;padding:4px 14px;border-radius:27px;background:var(--suave)}
+#lista button[aria-pressed=true]{background:var(--fuerte);color:var(--sobre)}
+#lista svg{flex:none;width:42px;height:42px}
+#lista b{display:block;font-size:23px;line-height:1.1;font-weight:800}
+#lista small{display:block;margin-top:2px;font-size:20px;line-height:1.2}
+
+#tomas{padding:0;list-style:none}
+#tomas li{display:flex;align-items:center;gap:12px;padding:4px 12px 4px 4px;border-radius:26px;font-size:20px;font-weight:600;text-align:right}
+#tomas b{flex:1;font-size:22px;font-weight:800;line-height:1.1;text-align:left}
+#tomas svg{flex:none;width:42px;height:42px;padding:7px;border:2px dashed color-mix(in srgb,currentColor 55%,transparent);border-radius:50%}
+#tomas .hecha svg{border-color:transparent;background:var(--color);color:var(--tinta)}
+#tomas .ahora{background:var(--suave);font-weight:800}
+
+#caras{display:flex;gap:10px}
+#caras button{flex:1 1 0;display:flex;flex-direction:column;align-items:center;gap:8px;padding:14px 4px 12px;border-radius:28px;background:var(--suave);font-size:22px;font-weight:700}
+#caras canvas{width:84px;height:84px;border-radius:50%}
+
+#botones{display:flex;flex-wrap:wrap;gap:10px}
+#botones button{flex:1 1 40%;min-height:56px;padding:8px 10px;border-radius:34px;background:var(--suave);font-size:21px;font-weight:700;line-height:1.1;transition:transform .12s}
+#botones .principal{flex-basis:100%;min-height:66px;background:var(--fuerte);color:var(--sobre);font-size:26px}
+#botones .igual{flex-basis:100%}
+#botones .grave{flex-basis:100%;min-height:62px;background:#b3261e;color:#fff;font-size:24px}
+#botones button:active,#caras button:active{transform:scale(.96)}
+#botones .apagado{opacity:.45}
+#deshacer{align-self:center;min-height:44px;margin:-6px 0 -10px;padding:0 18px;background:none;font-size:19px;font-weight:600;text-decoration:underline;text-underline-offset:4px}
+#nota{position:absolute;left:20px;right:20px;top:76px;z-index:3;padding:14px 18px;border-radius:22px;background:var(--tinta);color:#fff;font-size:20px;text-align:center}
+
+/* La cara, de papel recortado: colores planos y sin sombras. Arriba, la cabeza de color; abajo, el cuerpo crema, como los ojos, que es donde se lee */
+#cara,#premio{display:none}
+#app[data-personaje=cara]{background:var(--pared);transition:background-color .35s}
+#app[data-personaje=cara] #cabecera{color:var(--letra);transition:color .35s}
+#app[data-personaje=cara] :is(#fondos,#progreso){display:none}#app[data-personaje=cara] #escena{visibility:hidden}
+#app[data-personaje=cara] #cara{display:block;position:absolute;pointer-events:none}
+#app[data-personaje=cara].pegatina #premio{display:block;position:absolute;left:16px;top:8px;width:88px;height:88px;overflow:hidden;border:6px solid var(--crema);border-radius:50%;transform:rotate(-12deg);animation:pop .6s .5s var(--ease) backwards}
+#premio canvas{display:block;width:100%;height:100%}
+
+@keyframes sube{from{transform:translateY(50%);opacity:0}}
+@keyframes titila{50%{opacity:calc(var(--luz)*.7);transform:translate(-50%,0) scale(.86)}}
+@keyframes pop{from{transform:scale(.5);opacity:0}}
+@container (max-height:700px){
+  #tarjeta{gap:11px;padding-top:18px;padding-bottom:calc(11px + env(safe-area-inset-bottom))}
+  #botones{gap:8px}#botones button{min-height:50px}#botones :is(.principal,.grave){min-height:58px;font-size:24px}#texto{font-size:20px}[data-pantalla=escucha] #texto{font-size:18px}
+  header{min-height:60px;padding-block:4px}
+}
+@media(min-width:760px){
+  body{flex-direction:row;justify-content:center;align-items:center;gap:48px;padding:24px}
+  #prueba{flex-direction:column;align-items:stretch;width:250px;font-size:18px}#prueba p{font-size:24px;font-weight:700}
+  #prueba{overflow:visible}#casos{flex-direction:column}#prueba #casos{gap:5px}#prueba #personajes{margin-bottom:16px}#personajes button{flex:1;text-align:center}#prueba button{min-height:46px;padding:5px 18px;border-radius:24px;font-size:17px;white-space:normal}
+  #app{flex:none;width:390px;height:min(760px,100%);margin:0;border-radius:32px}
+}
+@media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
