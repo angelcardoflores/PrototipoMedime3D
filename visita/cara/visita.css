@@ -32,13 +32,13 @@ button:focus-visible{outline:4px solid #2459d6;outline-offset:3px}
 /* La tarjeta, como un cristal del color de cada toma: más luz arriba y un filo en la curva. Es opaca: el desenfoque de verdad sobre el 3D iría a tirones, y se vería a Medimé detrás del texto.
    tarjeta: su color. suave: los botones y lo señalado. fuerte y sobre: el botón principal */
 #app{--tarjeta:var(--crema);--suave:#f5dfbf;--fuerte:var(--tinta);--sobre:#fff;--texto:var(--tinta);--luz-arriba:#fff0;--luz-abajo:#fff0;--filo:#fff0;--voz:var(--crema)}
-#app[data-personaje=pastilla]{--tarjeta:var(--calma-tarjeta);--suave:var(--calma-suave);--luz-arriba:#ffffffa6;--luz-abajo:#ffffff4d;--filo:#fff;--voz:#ffffffa6}
-#app[data-personaje=pastilla][data-luz=ayunas]{--tarjeta:var(--ayunas-tarjeta);--suave:var(--ayunas-suave)}
-#app[data-personaje=pastilla][data-luz=desayuno]{--tarjeta:var(--desayuno-tarjeta);--suave:var(--desayuno-suave)}
-#app[data-personaje=pastilla][data-luz=comida]{--tarjeta:var(--comida-tarjeta);--suave:var(--comida-suave)}
-#app[data-personaje=pastilla][data-luz=cena]{--tarjeta:var(--cena-tarjeta);--suave:var(--cena-suave)}
-#app[data-personaje=pastilla][data-luz=noche]{--tarjeta:var(--noche-tarjeta);--suave:#ffffff1a;--fuerte:var(--crema);--sobre:var(--tinta);--texto:var(--crema);--luz-arriba:#ffffff17;--luz-abajo:#ffffff08;--filo:#ffffff73;--voz:#ffffff2b}
-#app[data-personaje=pastilla][data-animo=oro]{--tarjeta:var(--oro-tarjeta);--suave:var(--oro-suave)}
+#app:not([data-personaje=cara]){--tarjeta:var(--calma-tarjeta);--suave:var(--calma-suave);--luz-arriba:#ffffffa6;--luz-abajo:#ffffff4d;--filo:#fff;--voz:#ffffffa6}
+#app:not([data-personaje=cara])[data-luz=ayunas]{--tarjeta:var(--ayunas-tarjeta);--suave:var(--ayunas-suave)}
+#app:not([data-personaje=cara])[data-luz=desayuno]{--tarjeta:var(--desayuno-tarjeta);--suave:var(--desayuno-suave)}
+#app:not([data-personaje=cara])[data-luz=comida]{--tarjeta:var(--comida-tarjeta);--suave:var(--comida-suave)}
+#app:not([data-personaje=cara])[data-luz=cena]{--tarjeta:var(--cena-tarjeta);--suave:var(--cena-suave)}
+#app:not([data-personaje=cara])[data-luz=noche]{--tarjeta:var(--noche-tarjeta);--suave:#ffffff1a;--fuerte:var(--crema);--sobre:var(--tinta);--texto:var(--crema);--luz-arriba:#ffffff17;--luz-abajo:#ffffff08;--filo:#ffffff73;--voz:#ffffff2b}
+#app:not([data-personaje=cara])[data-animo=oro]{--tarjeta:var(--oro-tarjeta);--suave:var(--oro-suave)}
 
 /* Las estrellas se reparten entre la cabecera y la tarjeta (--cielo: dónde empieza ella) */
 .estrella{position:absolute;left:var(--x);top:calc(64px + (var(--cielo,460px) - 64px)*var(--y));width:var(--t);height:var(--t);transform:translate(-50%,0);fill:#ffe9b0;opacity:var(--luz)}

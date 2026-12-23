@@ -354,7 +354,7 @@ const ojos = [-1, 1].map(lado => {
 });
 
 // Boca: entre media luna y elipse
-const boca = new THREE.Group(); torso.add(boca);
+const boca = new THREE.Group(); boca.userData.parte = 'boca'; torso.add(boca);
 const bocaDentro = new THREE.Group(); bocaDentro.scale.setScalar(.38); boca.add(bocaDentro);
 const bocaMalla = new THREE.Mesh(new THREE.BufferGeometry(), matTinta);
 const lengua = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshStandardMaterial({ color: '#ff7a9a', roughness: .6 })); lengua.position.z = .03;
@@ -518,7 +518,8 @@ const casillaEmblema = document.getElementById('emblema');
 // boca y ojos: cuánto se separan del cuerpo, para que no los tape el pelo ni el cristal; tamOjo, altoMejilla, tamMejilla y rubor: otros rasgos de la cara
 // silueta: el radio, la media longitud recta y el aplastado del cuerpo, si no son los de siempre
 // brazos: hasta dónde se levantan, y cuánto se adelantan, se separan y suben al hacerlo, para que las manos no choquen con la cúpula ni con las orejas; escondidos: solo salen al levantarse
-const CARA_DE_SERIE = { ojos: 0, boca: -.012, tamOjo: 1, altoMejilla: .165, tamMejilla: 1, rubor: texRubor };
+// junta: cuánto se acercan al centro los ojos y las mejillas; alza: cuánto sube toda la cara
+const CARA_DE_SERIE = { junta: 1, alza: 0, ojos: 0, boca: -.012, tamOjo: 1, altoMejilla: .165, tamMejilla: 1, rubor: texRubor };
 const SIN_TOPE = { tope: Math.PI, adelante: 0, fuera: 0, sube: 0 };
 const TELAS = {
   pelito: { archivo: 'pelito.js', variable: 'PELITO', boca: -.004, piezas: [] },
@@ -526,7 +527,8 @@ const TELAS = {
   fieltro: { archivo: 'fieltro.js', variable: 'FIELTRO', ojos: .026, boca: -.004, brazos: { ...SIN_TOPE, tope: 2.42, adelante: .5, fuera: .04 }, piezas: [] },
   esmalte: { archivo: 'esmalte.js', variable: 'ESMALTE', silueta: { rad: .53, med: .44, pz: .97 }, brazos: { tope: Infinity, adelante: .1, fuera: .067, sube: .12, escondidos: true }, tamOjo: 1.14, altoMejilla: .128, tamMejilla: .8, rubor: texRuborNitido, piezas: [] },
 };
-function rasgos() { return { ...CARA_DE_SERIE, ...TELAS[modo] }; }
+let retoque = {};   // los rasgos que cambia la página de fuera
+function rasgos() { return { ...CARA_DE_SERIE, ...TELAS[modo], ...retoque }; }
 function silueta() { return TELAS[modo]?.silueta ?? SILUETA; }
 function leerScript(src) {
   return new Promise((ok, mal) => {
@@ -1089,9 +1091,9 @@ function colocarCuerpo(e, resp = 0, vaiven = 0) {
   piernas[1].position.y = ALTO_CADERA + e.piernaDe; piernas[1].rotation.x = -e.piernaDe * 1.6;
 }
 function colocarCara(cara, mirada, voz, parpadeo, latido) {
-  const ox = mirada.x * .06, oy = mirada.y * .045, rasgo = rasgos();
+  const ox = mirada.x * .06, rasgo = rasgos(), oy = mirada.y * .045 + rasgo.alza;
   for (const o of ojos) {
-    sobreSuperficie(o.g, o.lado * .24 + ox, .275 + oy, rasgo.ojos); o.g.scale.setScalar(rasgo.tamOjo);
+    sobreSuperficie(o.g, o.lado * .24 * rasgo.junta + ox, .275 + oy, rasgo.ojos); o.g.scale.setScalar(rasgo.tamOjo);
     const fe = THREE.MathUtils.clamp(o.lado < 0 ? cara.felizL : cara.felizR, 0, 1);
     const ce = THREE.MathUtils.clamp(cara.cerrado, 0, 1), am = THREE.MathUtils.clamp(cara.amor, 0, 1);
     const visible = 1 - Math.max(fe, ce, am);
@@ -1107,7 +1109,7 @@ function colocarCara(cara, mirada, voz, parpadeo, latido) {
   sobreSuperficie(boca, ox * .8, .158 + oy * .8, rasgo.boca);
   rehacerBoca(cara, voz);
   for (const m of mejillas) {
-    sobreSuperficie(m, m.userData.lado * .31 + ox * .7, rasgo.altoMejilla + oy * .7, .004);
+    sobreSuperficie(m, m.userData.lado * .31 * rasgo.junta + ox * .7, rasgo.altoMejilla + oy * .7, .004);
     m.scale.setScalar((.8 + .3 * Math.min(cara.rubor, 1.5)) * rasgo.tamMejilla);
   }
   matRubor.opacity = .85 * Math.min(cara.rubor, 1);
@@ -1205,6 +1207,8 @@ botonBlender.onclick = async () => {
 
 // ---------- Bucle ----------
 const reloj = new THREE.Timer();
+// El dedo, cuando la página de fuera dice dónde está: lo sigue con la mirada un rato, y luego vuelve a lo suyo
+const dedo = { x: 0, y: 0, hasta: 0 }, adondeMira = () => performance.now() < dedo.hasta ? dedo : { x: C.miraX + sacada.x, y: C.miraY + sacada.y };
 const ladeo = { v: 0 }, parp = { v: 0 }, mira = new THREE.Vector2(), sacada = new THREE.Vector2(), cab = new THREE.Vector3();
 let proximoParpadeo = 2.5, proximaSacada = 1.5, proximaInclinacion = 4;
 
@@ -1238,7 +1242,7 @@ function animar(ms) {
   sombra.material.opacity = s * FONDOS[fondo].fuerza;
 
   // Mirada
-  let mx = C.miraX + sacada.x, my = C.miraY + sacada.y;
+  let { x: mx, y: my } = adondeMira();
   if (seguirRaton.checked) {
     cab.set(0, .45, .6); torso.localToWorld(cab).project(camara);
     mx = THREE.MathUtils.clamp((raton.x - cab.x) * 2.5, -1, 1);
@@ -1270,7 +1274,7 @@ function animar(ms) {
 let trasPintar = () => {};   // lo que haya que hacer con cada imagen recién pintada
 renderer.setAnimationLoop(t => { animar(t); trasPintar(); });
 
-window.medi = Object.assign(medi, { decirFrase, decirTexto, habla, hacer, expresion, aplicarModo, exportarBlender, bases, E, C, camara, controles, escena, renderer, contraluz, sol, relleno, rebote });
+window.medi = Object.assign(medi, { decirFrase, decirTexto, habla, hacer, expresion, aplicarModo, exportarBlender, bases, E, C, camara, controles, escena, renderer, contraluz, sol, relleno, rebote, mirada: () => mira });
 
 // Se abre con el esmalte. El personaje no se ve hasta que está lista, para que no asome antes otro aspecto
 async function empezar() {
@@ -1288,6 +1292,8 @@ window.medi.listo = empezar();
 const ORDENES = {
   gesto: n => { if (GESTOS[n]) hacer(n); },
   cara(n) { exprBase = EXPRESIONES[n] ? n : 'neutral'; expresion(exprBase); },
+  rasgos(v) { retoque = JSON.parse(v); },
+  mirar(v) { const [x, y] = v.split(',').map(Number); Object.assign(dedo, { x, y, hasta: performance.now() + 2000 }); },
   boca(texto) { sintetica = texto ? { silabas: silabasDe(texto), t: 0, hablando: true } : null; },
 };
 if (INCRUSTADA) {
@@ -1295,7 +1301,7 @@ if (INCRUSTADA) {
   camara.position.set(0, 1.45, 6.1); controles.target.set(0, 1.2, 0);   // más cerca, que sale en pequeño
   addEventListener('message', e => { if (e.source === parent) ORDENES[e.data?.orden]?.(String(e.data.valor ?? '')); });
   const crear = window.crearMundo ?? window.crearAnimo;
-  if (crear) medi.mundo = crear({ THREE, gsap, escena, camara, controles, renderer, E, REPOSO, GESTOS, ORDENES, expresion, hacer, telas: () => TELAS.esmalte.piezas, PARTE, COLORES: COLORES.clara });
+  if (crear) medi.mundo = crear({ THREE, gsap, escena, camara, controles, renderer, E, REPOSO, GESTOS, ORDENES, expresion, hacer, torso, telas: () => TELAS.esmalte.piezas, PARTE, COLORES: COLORES.clara });
   // Con llaves: si el aviso es lo que devuelve la función, Safari no dice que lo envía este marco y la página de fuera lo descarta
   window.medi.listo.then(() => { parent.postMessage({ medime: 'listo' }, '*'); });
 }

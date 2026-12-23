@@ -1,8 +1,8 @@
 // Medimé vivo, para vivo.html: cambia de color, de gesto y de objeto según el momento. Lo carga pastilla.html con ?incrustada&animo y se maneja con mensajes:
-// animo: uno de ANIMOS; si no va del color de siempre, con los suyos detrás: 'agua:#77cfff,#0177a0'. encuadre: { pies, alto, centro }, en píxeles: dónde pisa, cuánto mide en la pantalla y, si no va en medio, su centro. sorbo: brinda con lo que lleva.
+// animo: uno de ANIMOS; si no va del color de siempre, con los suyos detrás: 'agua:#77cfff,#0177a0'. encuadre: { pies, alto, centro }, en píxeles: dónde pisa, cuánto mide en la pantalla y, si no va en medio, su centro; cerca: true, si solo se le va a ver la cabeza. sorbo: brinda con lo que lleva.
 // foto: devuelve a la página { medime: 'foto', url, lado }, un recorte cuadrado de cómo está ahora, sin fondo ni sombra
 // Es un script normal, y no un módulo, para que funcione también abriendo la página sin servidor
-window.crearAnimo = ({ THREE, gsap, escena, camara, controles, renderer, E, REPOSO, GESTOS, ORDENES, expresion, hacer, telas, PARTE, COLORES }) => {
+window.crearAnimo = ({ THREE, gsap, escena, camara, controles, renderer, E, REPOSO, GESTOS, ORDENES, expresion, hacer, torso, telas, PARTE, COLORES }) => {
   const quieto = matchMedia('(prefers-reduced-motion:reduce)').matches, tiempo = s => quieto ? 0 : s;
   const ALTO = 2.06;   // lo que mide el personaje de esmalte, en unidades de la escena
 
@@ -109,7 +109,9 @@ window.crearAnimo = ({ THREE, gsap, escena, camara, controles, renderer, E, REPO
     posar: { color: 'azul', cosa: null, cara: 'risa', reposo: { brazoIz: 2, brazoDe: 2, rz: -.12 }, gesto: 'botar', rato: 'botar', cada: 60 },
     calma: { color: 'azul', cosa: null, cara: 'contenta', reposo: NADA, gesto: 'si', rato: 'guino', cada: 8 },
   };
-  let actual = null, espera = null, color = null;
+  let actual = null, espera = null, color = null, deCerca = false;
+  // De cerca las manos quedan fuera: ni lleva nada ni las levanta para llevarlo. Y la cara, algo más junta y más alta, para que quepa entera
+  const CERCA = { junta: .9, alza: .12 }, comoSeVe = a => deCerca && a?.cosa ? { ...a, cosa: null, reposo: NADA } : a;
   const moverse = (gesto, luego) => quieto ? gsap.to(E, { ...REPOSO, duration: 0 }) : hacer(gesto, luego);
   function descansar({ rato, cada }) {
     espera?.kill();
@@ -120,7 +122,7 @@ window.crearAnimo = ({ THREE, gsap, escena, camara, controles, renderer, E, REPO
     color = nuevo; ponerColor(color);
   }
   function ponerAnimo(valor) {
-    const [nombre, suyo] = valor.split(':'), a = ANIMOS[nombre]; if (!a) return;
+    const [nombre, suyo] = valor.split(':'), a = comoSeVe(ANIMOS[nombre]); if (!a) return;
     cambiarColor(suyo ?? a.color);
     if (nombre === actual) return;
     actual = nombre; espera?.kill();
@@ -137,9 +139,25 @@ window.crearAnimo = ({ THREE, gsap, escena, camara, controles, renderer, E, REPO
     camara.position.set(0, OJO, lejos); controles.target.set(0, OJO, 0);
     camara.setViewOffset(innerWidth, innerHeight, -vista.lado, innerHeight / 2 + OJO * porUnidad - vista.pies, innerWidth, innerHeight);
   }
+  // De cerca, un salto o un balanceo lo sacarían de la pantalla: la cámara va casi con su cabeza y, a medias, se inclina con él. Hacia abajo no, para que pueda agacharse
+  const SIGUE = .9, INCLINA = .65, FRENTE = 1.48, frente = new THREE.Vector3();
+  function seguir() {
+    if (!deCerca) return;
+    torso.localToWorld(frente.set(0, .4, 0));
+    const x = frente.x * SIGUE, y = OJO + Math.max(0, frente.y - FRENTE) * SIGUE;
+    camara.position.set(x, y, camara.position.z); controles.target.set(x, y, 0);
+    const [, , , , ladeX, ladeY] = torso.matrixWorld.elements;   // hacia dónde apunta lo alto de su cabeza
+    camara.rotateZ(Math.atan2(-ladeX, ladeY) * INCLINA); camara.updateMatrixWorld();
+  }
+  function acercar(cerca) {
+    if (cerca === deCerca) return;
+    deCerca = cerca; ajustar(); ORDENES.rasgos(JSON.stringify(cerca ? CERCA : {}));
+    if (actual) { const antes = actual; actual = null; ponerAnimo(antes + ':' + color); }
+  }
   Object.assign(controles, { minDistance: .1, maxDistance: 200, enableDamping: false });
   let encuadrado = false;
-  function encuadrar({ pies, alto, centro = innerWidth / 2 }) {
+  function encuadrar({ pies, alto, centro = innerWidth / 2, cerca = false }) {
+    acercar(cerca);
     gsap.to(vista, { pies, alto, lado: centro - innerWidth / 2, duration: encuadrado ? tiempo(.6) : 0, ease: 'power3.inOut', overwrite: true, onUpdate: ajustar });
     encuadrado = true;
   }
@@ -161,7 +179,7 @@ window.crearAnimo = ({ THREE, gsap, escena, camara, controles, renderer, E, REPO
     quitado.forEach(o => { o.visible = true; }); quitado = null; pedida = false;
     parent.postMessage({ medime: 'foto', url: c.toDataURL('image/png'), lado }, '*');
   }
-  escena.onBeforeRender = () => { Object.values(COSAS).forEach(llevar); prepararFoto(); };
+  escena.onBeforeRender = () => { seguir(); Object.values(COSAS).forEach(llevar); prepararFoto(); };
   escena.onAfterRender = hacerFoto;
 
   Object.assign(ORDENES, { foto() { pedida = true; }, animo: ponerAnimo, encuadre: v => encuadrar(JSON.parse(v)), sorbo: brindar });

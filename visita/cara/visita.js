@@ -60,16 +60,27 @@
   const RAYA = 3;   // lo que se separa cada tramo del siguiente
   const AIRE = 12;   // entre la sombra de Medimé y la franja
   const CUERPO = 1 - .11 / 2.06;   // lo que mide su cuerpo sin los pies, respecto a todo él
-  // El centro del cuerpo, en medio de lo que queda por encima de la tarjeta, sin pisar la cabecera ni pegarse al texto.
   function encuadrar() {
-    const caja = app.getBoundingClientRect(), hueco = uno('#hueco').getBoundingClientRect(), franja = curvarFranja(hueco.height, caja.width);
-    if (esCara()) return encuadrarCara(caja, hueco, franja);
+    const caja = app.getBoundingClientRect(), hueco = uno('#hueco').getBoundingClientRect();
+    ENCUADRES[app.dataset.personaje](caja, hueco, curvarFranja(hueco.height, caja.width));
+  }
+  // El centro del cuerpo, en medio de lo que queda por encima de la tarjeta, sin pisar la cabecera ni pegarse al texto.
+  function encuadrarPastilla(caja, hueco, franja) {
     const techo = hueco.top - caja.top, tarjeta = hueco.bottom - caja.top;
     // Debajo de los pies, la sombra, un poco de aire y la franja del día, que va sobre la tarjeta
     const alto = Math.min((hueco.height - franja - AIRE) / 1.075, hueco.width * .72), reserva = franja + AIRE + alto * .045;
     const medio = Math.max(Math.min(tarjeta / 2, tarjeta - reserva - alto * (1 - CUERPO / 2)), techo + alto * CUERPO / 2);
     mandar('encuadre', JSON.stringify({ pies: medio + alto * (1 - CUERPO / 2), alto }));
     app.style.setProperty('--cielo', tarjeta + 'px');
+  }
+  // De cerca, solo la cabeza: de lado a lado, y con la junta del cuerpo escondida detrás de la tarjeta. Si no hay sitio para la cara, más pequeña
+  const JUNTA = .496, CARA = .345, CABEZA = .517, HOLGURA = .03, ANCHA = .515;   // lo que hay de los pies a la junta y, de ella para arriba, a lo alto de los ojos y de la cabeza, y lo que se esconde de más, por si se balancea; y lo que mide de ancho. Respecto a todo él
+  function encuadrarCerca(caja, hueco) {
+    const tarjeta = hueco.bottom - caja.top, alto = Math.min(caja.width * 2.2, (tarjeta + CURVA - 40) / (CARA - HOLGURA));
+    // La junta, por debajo de la curva allí donde acaba la cabeza: si es más estrecha que la pantalla, la curva aún ha bajado poco
+    const llega = Math.min(1, alto * ANCHA / caja.width), junta = tarjeta + CURVA * (1 - Math.sqrt(1 - llega ** 2)) + alto * HOLGURA + 8;
+    mandar('encuadre', JSON.stringify({ pies: junta + alto * JUNTA, alto, cerca: true }));
+    app.style.setProperty('--cielo', junta - alto * CABEZA + 85 + 'px');   // las estrellas, en las esquinas que deja libres
   }
   // El día, en una sola franja pegada a la tarjeta y con su misma curva, que es media elipse, partida en un tramo por toma. Devuelve lo que ocupa; en su día no sale: ya está en la lista
   function curvarFranja(hueco, ancho) {
@@ -97,20 +108,22 @@
     if (lienzo.width !== Math.round(ancho * fino)) { lienzo.width = Math.round(ancho * fino); lienzo.height = Math.round(largo * fino); }
     lienzo.dataset.asoma = asoma;
   }
+  const ENCUADRES = { pastilla: encuadrarPastilla, cerca: encuadrarCerca, cara: encuadrarCara };
   function pintarPared(nombre) { app.style.setProperty('--pared', Cara.fondo(nombre)); app.style.setProperty('--letra', Cara.letra(nombre)); }
   new ResizeObserver(encuadrar).observe(uno('#hueco')); addEventListener('resize', encuadrar);
 
-  // La cara mira adonde va el dedo
+  // Miran adonde va el dedo: la cara, y la pastilla de cerca
   app.addEventListener('pointermove', e => {
-    const c = uno('#cara').getBoundingClientRect(), entre = v => Math.max(-1, Math.min(1, v));
-    cara.mirar(entre((e.clientX - c.left - c.width / 2) / 170), -entre((e.clientY - c.top - c.height * .4) / 200));
+    const c = uno(esCara() ? '#cara' : '#hueco').getBoundingClientRect(), entre = v => Math.max(-1, Math.min(1, v));
+    const x = entre((e.clientX - c.left - c.width / 2) / 170), y = -entre((e.clientY - c.top - c.height * .4) / 200);
+    cara.mirar(x, y); if (app.dataset.personaje === 'cerca') mandar('mirar', [x, y]);
   });
 
-  // ---------- Los dos personajes: la pastilla en 3D, que solo se carga si se usa, o la cara a pantalla completa ----------
-  const PERSONAJES = { pastilla: 'La pastilla', cara: 'La cara' };
+  // ---------- Los personajes: la pastilla en 3D, que solo se carga si se usa, entera o de cerca, o la cara a pantalla completa ----------
+  const PERSONAJES = { pastilla: 'La pastilla', cerca: 'De cerca', cara: 'La cara' };
   function personaje(cual) {
     app.dataset.personaje = cual; cara.vivir(cual === 'cara');
-    if (cual === 'pastilla' && !marco.getAttribute('src')) marco.src = marco.dataset.src;
+    if (cual !== 'cara' && !marco.getAttribute('src')) marco.src = marco.dataset.src;
     document.querySelectorAll('#personajes button').forEach(b => { b.ariaPressed = String(b.dataset.personaje === cual); });
     encuadrar();
   }
@@ -214,7 +227,7 @@
 
   pintarVoz();
   const solo = document.body.dataset.solo;
-  personaje(solo ?? (new URLSearchParams(location.search).has('cara') ? 'cara' : 'pastilla')); if (solo) segunDireccion(); else caso('toca');
+  personaje(solo ?? (['cara', 'cerca'].find(cual => new URLSearchParams(location.search).has(cual)) ?? 'pastilla')); if (solo) segunDireccion(); else caso('toca');
   // Si el 3D no llega, se sigue sin él
   window.Visita = { caso, personaje, cara: cara.estado, pantalla: () => estado.pantalla, listo: esCara() ? Promise.resolve() : Promise.race([listo3D, new Promise(ok => setTimeout(ok, 15_000))]) };
 })();
