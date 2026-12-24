@@ -1,27 +1,14 @@
 // La visita: el paciente abre la página cuando quiere y Medimé saca un solo tema, según la hora y lo que falta. Sin página ni 3D.
 // abrir(dia, minutos) da un estado; tocar(estado, accion), el siguiente; pantalla(estado), lo que se ve y se dice:
-// { animo, luz (la toma que le toca ahora, para los colores), cabecera, progreso: { lleva, de, pegatinas: [{ id, hecha }] }, globo, titulo, texto, lista, tomas, elegir, caras, pegatina, deshacer, botones: [{ texto, hacer, igual, grave, apagado }] }
+// { animo, luz (la toma que le toca ahora, para los colores), cabecera, progreso: { lleva, de, pegatinas: [{ id, hecha }] }, titulo, texto, dicho (lo que se oye; va aparte de lo escrito), audios (lo mismo, en trozos que valen para todos los pacientes), frases (de dónde sale lo dicho: frases-visita.js), lista, tomas, elegir, caras, pegatina, deshacer, botones: [{ texto, hacer, igual, grave, apagado }] }
 // estado: { dia, minutos, pantalla, ids (las tomas de las que habla), marcadas (las que le faltaron), como, vez, elegida, siente, antes, tras (lo que se veía al abrir su día) }
 // Reglas: de usted, sin culpar; la pegatina, solo por tomarla; si no sabe si la tomó, nunca se le anima; y no se promete avisar, porque la página no puede
 (raizGlobal => {
-  const { Dia, Cerebro } = raizGlobal;
+  const { Dia, Frases } = raizGlobal;
   const PREGUNTAR = 60;   // pasados estos minutos ya no dice «le toca»: pregunta si la tomó
   const ATRASO = 180;     // el de cerebro.js: después no se manda tomar. Lo tiene que confirmar un farmacéutico
-  const DE = { ayunas: 'de ayunas', desayuno: 'del desayuno', comida: 'de la comida', cena: 'de la cena', noche: 'de la noche' };
-  const EN = { ayunas: 'en ayunas', desayuno: 'en el desayuno', comida: 'en la comida', cena: 'en la cena', noche: 'por la noche' };
-  const LA = { ayunas: 'la de ayunas', desayuno: 'el desayuno', comida: 'la comida', cena: 'la cena', noche: 'la de la noche' };
-  const CONSEGUIDO = { ayunas: '¡Conseguido!', desayuno: '¡Desayuno conseguido!', comida: '¡Comida conseguida!', cena: '¡Cena conseguida!', noche: '¡Noche conseguida!' };
+  const { toma: DE, cuando: EN, siguiente: LA } = Frases.TOMAS;
   const FORMA = { capsula: 'cápsula', comprimido: 'comprimido' };
-  // Los tiene que validar un farmacéutico
-  const EXPLICA = {
-    'Para el azúcar': 'Funciona mejor si la toma todos los días, aunque se encuentre bien.',
-    'Para la tensión': 'La tensión alta casi nunca se nota. Por eso hay que tomarlo todos los días.',
-    'Para el colesterol': 'El colesterol no se nota, pero cuidarlo protege su corazón.',
-    'Para proteger el estómago': 'Se toma en ayunas porque así funciona mejor.',
-    'Para el dolor': 'Tome solo la cantidad que le indicó su médico, aunque le duela más.',
-    'Para no retener líquidos': 'Es normal que le haga ir más al baño.',
-    'Para los huesos': 'Ayuda a que sus huesos aprovechen el calcio.',
-  };
 
   // ---------- De qué medicinas habla ----------
   const minutos = hora => { const [h, m] = hora.split(':').map(Number); return h * 60 + m; };
@@ -88,6 +75,9 @@
   const nombreDe = e => e.ids.length === 1 ? tomasDe(e)[0].nombre : 'Hoy';
   // Una medicina o varias: [singular, plural]
   const segun = (meds, una, varias) => meds.length === 1 ? una : varias;
+  // Lo que dice de unas medicinas: la frase de una sola o la de varias
+  const decirDe = (escena, meds, datos) => Frases.decir(escena, [segun(meds, 'una', 'varias')], { cuantas: meds.length, ...datos });
+  const nombres = meds => lista(meds.map(m => m.nombre));
   const YA = meds => b(segun(meds, 'Ya la he tomado', 'Ya las he tomado'), 'tomado');
   const CUALES = meds => b(segun(meds, 'Ver cuál', 'Ver cuáles'), 'cuales');
   const fila = ({ clave, nombre, cantidad, forma, uso }) => ({ clave, nombre, detalle: `${cantidad.replace('Tome ', '')} ${FORMA[forma]}. ${uso}`, forma });
@@ -103,8 +93,7 @@
     const otro = [...meds.slice(i + 1), ...meds].find(m => m.uso !== med.uso).uso;
     return { med, usos: vez % 2 ? [otro, med.uso] : [med.uso, otro] };
   }
-  const TRISTE = { texto: 'Siento que esté así. Hablar ayuda: llame a alguien de confianza. Si le dura varios días, cuénteselo a su médico. Si piensa en hacerse daño, llame al 024: es gratis y atiende a cualquier hora.', botones: [b('Seguir', 'seguir'), b('Llamar al 024', 'llamar:024')] };
-  const consuelo = e => e.siente === 'Estoy triste' ? TRISTE : { texto: Cerebro.responder(e.siente, Dia.datos(e.dia, e.minutos)).texto, botones: [b('Seguir', 'seguir'), FARMACIA, b('Llamar al 112', 'llamar:112')] };
+  const LLAMAR = { 'Estoy triste': [b('Llamar al 024', 'llamar:024')] }, LLAMAR_SI_NO = [FARMACIA, b('Llamar al 112', 'llamar:112')];
 
   // ---------- Su día ----------
   const cuantas = (n, una, varias) => `${n === 1 ? una : varias} ${n}`;
@@ -130,60 +119,63 @@
     const suyas = Dia.paradas(e.dia).map(p => ({ id: p.id, hecha: p.estado === 'completa' }));
     return { lleva: pegatinas(e), de: suyas.length, pegatinas: suyas };
   }
-  function tituloDelDia({ lleva, de }) {
-    if (!lleva) return `Hoy tiene ${de} tomas`;
-    return lleva === de ? '¡Día completo!' : `Lleva ${lleva} de ${de}`;
+  function decirDelDia({ lleva, de }) {
+    return Frases.decir('dia', [lleva === de ? 'completo' : { 0: 'vacio', 1: 'una' }[lleva]], { lleva, de });
   }
 
+  // Escrito, el nombre de cada toma; dicho, solo si es una
+  const decirPregunta = ({ ids }, m) => Frases.decir('pregunta', [...ids.length > 1 ? ['juntas'] : [], segun(m, 'una', 'varias')], { toma: lista(ids.map(id => DE[id])) });
+  // Dos frases en una escena: la primera solo se oye
+  const conSaludo = (saludo, r) => ({ ...r, dicho: [saludo.dicho, r.dicho].filter(Boolean).join(' '), audios: [...saludo.audios, ...r.audios], frases: [...saludo.frases, ...r.frases] });
+  const decirAdios = ({ tipo, toma, hora }) => tipo === 'espera' ? Frases.decir('despedida', ['espera'], { siguiente: LA[toma.id], hora }) : Frases.decir('despedida', ['fin']);
+
+
   const PANTALLAS = {
-    dia: e => ({ animo: pantalla(e.tras).animo, luz: pantalla(e.tras).luz, cabecera: 'Su día', titulo: tituloDelDia(progreso(e)), tomas: Dia.paradas(e.dia).map(p => filaDelDia(e, p)), botones: [b('Volver', 'cerrar')] }),
+    dia: e => ({ animo: pantalla(e.tras).animo, luz: pantalla(e.tras).luz, cabecera: 'Su día', ...decirDelDia(progreso(e)), tomas: Dia.paradas(e.dia).map(p => filaDelDia(e, p)), botones: [b('Volver', 'cerrar')] }),
     toca(e) {
       const m = faltan(e);
-      return { animo: 'agua', globo: '¡Qué bien que ha venido!', titulo: segun(m, 'Le toca 1 medicina', `Le tocan ${m.length} medicinas`), texto: `${segun(m, 'Tómela', 'Tómelas')} con un vaso de agua y me lo dice.`, botones: [YA(m), CUALES(m), b('Más tarde', 'luego')] };
+      return { animo: 'agua', ...decirDe('toca', m, { cuando: EN[e.ids[0]] }), botones: [YA(m), CUALES(m), b('Más tarde', 'luego')] };
     },
     cuales(e) {
       const m = faltan(e);
-      return { animo: 'agua', titulo: segun(m, 'Es esta', `Estas son las ${m.length}`), lista: m.map(fila), botones: [YA(m), b('Volver', 'volver')] };
+      return { animo: 'agua', ...decirDe('cuales', m), lista: m.map(fila), botones: [YA(m), b('Volver', 'volver')] };
     },
-    luego: e => ({ animo: 'calma', globo: 'Aquí le espero.', titulo: 'De acuerdo, sin prisa', texto: `No lo deje para muy tarde. Cuando ${segun(faltan(e), 'la', 'las')} tome, vuelva y me lo dice.`, botones: [YA(faltan(e)), CUALES(faltan(e))] }),
+    luego: e => ({ animo: 'calma', ...decirDe('luego', faltan(e)), botones: [YA(faltan(e)), CUALES(faltan(e))] }),
     pregunta(e) {
       const m = faltan(e);
-      return { animo: 'senala', cabecera: 'Son las ' + Dia.comoHora(e.minutos), globo: 'Me alegro de verle.', titulo: `¿Tomó ${segun(m, 'la medicina', 'las medicinas')} ${lista(e.ids.map(id => DE[id]))}?`,
-        botones: [b(segun(m, 'Sí, ya la tomé', 'Sí, ya las tomé'), 'tomado'), b(aTiempo(e) ? 'Todavía no' : 'No', 'todavia'), b('No lo sé', 'nose')] };
+      return { animo: 'senala', cabecera: 'Son las ' + Dia.comoHora(e.minutos), ...decirPregunta(e, m),
+        botones: [b(segun(m, 'Sí, ya la he tomado', 'Sí, ya las he tomado'), 'tomado'), b(aTiempo(e) ? 'Todavía no' : 'No', 'todavia'), b('No lo sé', 'nose')] };
     },
     animo(e) {
       const m = faltan(e);
-      return { animo: 'agua', globo: '¿Vamos? Yo le acompaño.', titulo: 'Aún está a tiempo', texto: `${segun(m, 'Es 1 medicina', `Son ${m.length} medicinas`)} y un vaso de agua. Sin prisa.`, botones: [YA(m), CUALES(m), b('Hoy no', 'no')] };
+      return { animo: 'agua', ...decirDe('animo', m), botones: [YA(m), CUALES(m), b('Hoy no', 'no')] };
     },
-    conseguido: e => ({ animo: 'oro', cabecera: '', titulo: e.ids.length === 1 ? CONSEGUIDO[e.ids[0]] : '¡Conseguido!', texto: 'Misión cumplida. Ha tomado:', lista: todas(e).map(m => ({ ...fila(m), detalle: '' })), pegatina: true, deshacer: true,
-      botones: [b('Seguir', 'seguir'), b(segun(todas(e), 'No la tomé', 'Me faltó alguna'), 'falto')] }),
-    cual: e => ({ animo: 'calma', titulo: '¿Cuál le faltó?', texto: 'Tóquela en la lista.', lista: todas(e).map(m => ({ ...fila(m), detalle: '', marcada: e.marcadas.includes(m.clave) })), elegir: true,
-      botones: [b(e.marcadas.length > 1 ? `Me faltaron ${e.marcadas.length}` : 'Me faltó esta', 'estas', { apagado: !e.marcadas.length }), b('Ninguna, volver', 'volver')] }),
+    conseguido: e => ({ animo: 'oro', cabecera: '', ...decirDe('conseguido', todas(e)), lista: todas(e).map(m => ({ ...fila(m), detalle: '' })), pegatina: true, deshacer: true,
+      botones: [b('Seguir', 'seguir'), b(segun(todas(e), 'No la he tomado', 'Me falta alguna'), 'falto')] }),
+    cual: e => ({ animo: 'calma', ...Frases.decir('cual'), lista: todas(e).map(m => ({ ...fila(m), detalle: '', marcada: e.marcadas.includes(m.clave) })), elegir: true,
+      botones: [b(e.marcadas.length > 1 ? `Me faltan ${e.marcadas.length}` : 'Me falta esta', 'estas', { apagado: !e.marcadas.length }), b('Ninguna, volver', 'volver')] }),
     falta(e) {
       const m = faltan(e);
-      return { animo: 'agua', globo: 'Aún está a tiempo.', titulo: segun(m, `Le falta ${m[0]?.nombre}`, `Le faltan ${m.length}`), texto: `${segun(m, fila(m[0]).detalle, lista(m.map(x => x.nombre)))}. Lo demás ya está apuntado.`, botones: [YA(m), b('Hoy no', 'no')] };
+      return { animo: 'agua', ...decirDe('falta', m, { medicinas: nombres(m), ...segun(m, { medicina: m[0].nombre, detalle: fila(m[0]).detalle }) }), botones: [YA(m), b('Hoy no', 'no')] };
     },
-    apuntado: e => ({ animo: 'calma', globo: 'Gracias por decírmelo.', titulo: 'Queda apuntado', texto: `No tome el doble ${dondeSigue(e)}. Si tiene dudas, pregunte en su farmacia.`, deshacer: true, botones: [b('Seguir', 'seguir'), FARMACIA] }),
+    apuntado: e => ({ animo: 'calma', ...Frases.decir('apuntado', [], { cuando: dondeSigue(e) }), deshacer: true, botones: [b('Seguir', 'seguir'), FARMACIA] }),
     duda(e) {
       const m = todas(e);
-      return { animo: 'calma', globo: 'Eso nos pasa a todos.', titulo: `Ante la duda, no ${segun(m, 'la', 'las')} tome`, texto: `Mire si ${segun(m, 'sigue', 'siguen')} en el pastillero. Si no lo tiene claro, llame a su farmacia.`,
+      return { animo: 'calma', ...decirDe('duda', m),
         botones: [FARMACIA, b(segun(m, 'Sigue ahí', 'Siguen ahí'), 'siguen'), b(segun(m, 'Ya no está', 'Ya no están'), 'no-estan'), b('Sigo sin saberlo', 'seguir')] };
     },
-    como: e => ({ animo: 'calma', cabecera: cabeceraDelDia(e), globo: 'Me gusta que venga.', titulo: '¿Cómo está hoy?', caras: true, botones: [b('Ahora no', 'ahora-no', IGUAL)] }),
-    quepasa: () => ({ animo: 'calma', cabecera: 'Le escucho', titulo: '¿Qué le pasa?', botones: [...['Me duele algo', 'Me mareo', 'Estoy triste'].map(t => b(t, 'siento:' + t, IGUAL)), b('Nada, volver', 'seguir', IGUAL), b('Es grave: llamar al 112', 'llamar:112', { grave: true })] }),
-    escucha: e => ({ animo: 'calma', cabecera: 'Le escucho', titulo: 'Gracias por contármelo', ...consuelo(e) }),
+    como: e => ({ animo: 'calma', cabecera: cabeceraDelDia(e), ...Frases.decir('como'), caras: true, botones: [b('Ahora no', 'ahora-no', IGUAL)] }),
+    quepasa: () => ({ animo: 'calma', cabecera: 'Le escucho', ...Frases.decir('quepasa'), botones: [...['Me duele algo', 'Me mareo', 'Estoy triste'].map(t => b(t, 'siento:' + t, IGUAL)), b('Nada, volver', 'seguir', IGUAL), b('Es grave: llamar al 112', 'llamar:112', { grave: true })] }),
+    escucha: e => ({ animo: 'calma', cabecera: 'Le escucho', ...Frases.decir('escucha', e.siente === 'Estoy triste' ? ['triste'] : []), botones: [b('Seguir', 'seguir'), ...LLAMAR[e.siente] ?? LLAMAR_SI_NO] }),
     aprender(e) {
       const { med, usos } = pregunta(e);
-      return { animo: 'senala', cabecera: cabeceraDelDia(e), globo: '¿Jugamos a una pregunta?', titulo: `${med.nombre}: ¿para\u00a0qué\u00a0es?`, botones: [...usos.map(u => b(u, 'elegir:' + u, IGUAL)), b('Ahora no', 'ahora-no', IGUAL)] };
+      return { animo: 'senala', cabecera: cabeceraDelDia(e), ...Frases.decir('aprender', [], { medicina: med.nombre }), botones: [...usos.map(u => b(u, 'elegir:' + u, IGUAL)), b('Ahora no', 'ahora-no', IGUAL)] };
     },
     respuesta(e) {
       const { med } = pregunta(e);
-      return { animo: 'posar', cabecera: cabeceraDelDia(e), globo: e.elegida === med.uso ? '¡Eso es!' : 'Hoy ha aprendido algo.', titulo: `Es ${med.uso[0].toLowerCase()}${med.uso.slice(1)}`, texto: EXPLICA[med.uso] ?? 'Si quiere saber más, pregunte en su farmacia.', botones: [b('Entendido', 'ahora-no'), b('Otra pregunta', 'otra')] };
+      return { animo: 'posar', cabecera: cabeceraDelDia(e), ...conSaludo(Frases.decir('respuesta', [e.elegida === med.uso ? 'acierta' : 'aprende']), Frases.decir('explica', [med.uso], { para: med.uso[0].toLowerCase() + med.uso.slice(1) })), botones: [b('Entendido', 'ahora-no'), b('Otra pregunta', 'otra')] };
     },
-    despedida(e) {
-      const { tipo, toma, hora } = Dia.ahora(e.dia, e.minutos), n = pegatinas(e);
-      return { animo: 'calma', cabecera: cabeceraDelDia(e), globo: 'Aquí me tiene cuando quiera.', titulo: 'Hasta luego', texto: `${tipo === 'espera' ? `Lo siguiente es ${LA[toma.id]}, a las ${hora}.` : 'Por hoy ya está todo.'} Hoy lleva ${n} ${n === 1 ? 'toma' : 'tomas'}.`, botones: [b('Otra pregunta', 'otra')] };
-    },
+    despedida: e => ({ animo: 'calma', cabecera: cabeceraDelDia(e), ...decirAdios(Dia.ahora(e.dia, e.minutos)), botones: [b('Otra pregunta', 'otra')] }),
   };
   function pantalla(e) {
     const r = PANTALLAS[e.pantalla](e);

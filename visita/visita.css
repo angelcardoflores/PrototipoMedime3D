@@ -40,25 +40,35 @@ button:focus-visible{outline:4px solid #2459d6;outline-offset:3px}
 #app:not([data-personaje=cara])[data-luz=noche]{--tarjeta:var(--noche-tarjeta);--suave:#ffffff1a;--fuerte:var(--crema);--sobre:var(--tinta);--texto:var(--crema);--luz-arriba:#ffffff17;--luz-abajo:#ffffff08;--filo:#ffffff73;--voz:#ffffff2b}
 #app:not([data-personaje=cara])[data-animo=oro]{--tarjeta:var(--oro-tarjeta);--suave:var(--oro-suave)}
 
+/* De cerca sí hay algo detrás: su cuerpo. La tarjeta lo deja ver, difuminado, sin que el texto se lea peor; en la cena y de noche, más tupida: --cristal es lo mínimo para un contraste de 7 con lo que quede debajo. Quien pide menos transparencias la tiene opaca */
+@supports (background:color-mix(in srgb,red 50%,#0000)) and ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))){
+  #app[data-personaje=cerca]{--cristal:70%;--luz-arriba:#ffffff40;--luz-abajo:#fff0}#app[data-personaje=cerca][data-luz=cena]{--cristal:77%}
+  #app[data-personaje=cerca][data-luz=noche]{--cristal:84%;--suave:#0d123a66;--luz-arriba:#fff0}
+  #app[data-personaje=cerca] #tarjeta{background-color:color-mix(in srgb,var(--tarjeta) var(--cristal),#0000);-webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px)}
+}
+/* Aparte, y no como condición: Safari no conoce esta consulta, y se saltaría todo lo de arriba */
+@media (prefers-reduced-transparency:reduce){#app[data-personaje=cerca] #tarjeta{background-color:var(--tarjeta);-webkit-backdrop-filter:none;backdrop-filter:none}}
+
 /* Las estrellas se reparten entre la cabecera y la tarjeta (--cielo: dónde empieza ella) */
-.estrella{position:absolute;left:var(--x);top:calc(64px + (var(--cielo,460px) - 64px)*var(--y));width:var(--t);height:var(--t);transform:translate(-50%,0);fill:#ffe9b0;opacity:var(--luz)}
+.estrella{position:absolute;left:var(--x);top:calc(64px + (var(--cielo,460px) - 64px)*var(--y));width:var(--t);height:var(--t);transform:translate(-50%,0);fill:#ffe9b0;opacity:var(--luz);transition:top .6s cubic-bezier(.65,0,.35,1)}
 [data-luz=noche] .estrella{animation:titila 4.500s calc(var(--y)*-9s) ease-in-out infinite}
 [data-luz=ayunas] .ayunas,[data-luz=desayuno] .desayuno,[data-luz=comida] .comida,[data-luz=cena] .cena,[data-luz=noche] .noche,[data-animo=oro] .oro,:is([data-animo=calma],[data-animo=senala],[data-animo=posar]) .calma{opacity:1!important}
 
-/* El día: una franja pegada al arco de la tarjeta, con un tramo por toma. De cristal hasta que se consigue; entonces se pinta de lado a lado */
-[data-toma=ayunas]{--color:var(--ayunas-franja)}[data-toma=desayuno]{--color:var(--desayuno-franja)}[data-toma=comida]{--color:var(--comida-franja)}[data-toma=cena]{--color:var(--cena-franja)}[data-toma=noche]{--color:var(--noche-franja)}
+/* El día: una franja pegada al arco de la tarjeta, con un tramo por toma. De cristal hasta que se consigue; entonces se pinta de verde, de lado a lado */
 #pegatinas{position:absolute;pointer-events:none;left:0;right:0}
 #pegatinas i{position:absolute;inset:0;background:#ffffff52}
-#pegatinas i::before{content:'';position:absolute;top:0;bottom:0;left:var(--de);width:var(--largo);background:var(--color);transform:scaleX(0);transform-origin:left;transition:transform .8s .35s cubic-bezier(.5,0,.2,1)}
+#pegatinas i::before{content:'';position:absolute;top:0;bottom:0;left:var(--de);width:var(--largo);background:var(--exito);transform:scaleX(0);transform-origin:left;transition:transform .8s .35s cubic-bezier(.5,0,.2,1)}
 #pegatinas .hecha::before{transform:none}
 #pegatinas svg{position:absolute;left:var(--x);top:var(--y);width:var(--d);height:var(--d);transform:translate(-50%,-50%) rotate(var(--giro));color:var(--tinta);opacity:.5;transition:opacity .8s .35s,color .8s .35s}
 #pegatinas .hecha svg{opacity:.75}
-#pegatinas .hecha[data-toma=noche] svg,#app[data-luz=noche] #pegatinas i:not(.hecha) svg{color:#fff;opacity:.85}
+#app[data-luz=noche] #pegatinas i:not(.hecha) svg{color:#fff;opacity:.85}
 [data-pantalla=dia] #pegatinas{display:none}
 #app[data-luz=noche] #pegatinas i{background:#ffffff33}
 :is(#pegatinas,#tomas) svg{fill:none;stroke:currentColor;stroke-width:2.300;stroke-linecap:round;stroke-linejoin:round}
-#app #tomas .hecha[data-toma=noche] svg{color:#fff}
-#progreso{display:block;width:100%;height:100%;background:none;border-radius:34px}
+/* Tocar a Medimé lo acerca o lo aleja; tocar la franja, y algo más arriba para acertar, abre su día. La cara no se acerca: toda ella abre su día */
+#hueco button{position:absolute;inset:0;width:100%;height:100%;background:none;border-radius:34px}
+#app:not([data-personaje=cara]) #progreso{top:auto;height:60px}
+:is([data-personaje=cara] #acercar,[data-pantalla=dia] #progreso){display:none}
 
 #todo{position:relative;height:100%;display:flex;flex-direction:column}
 header{flex:none;display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:68px;padding:8px 16px 8px 20px}
@@ -96,7 +106,7 @@ header{flex:none;display:flex;align-items:center;justify-content:space-between;g
 #tomas li{display:flex;align-items:center;gap:12px;padding:4px 12px 4px 4px;border-radius:26px;font-size:20px;font-weight:600;text-align:right}
 #tomas b{flex:1;font-size:22px;font-weight:800;line-height:1.1;text-align:left}
 #tomas svg{flex:none;width:42px;height:42px;padding:7px;border:2px dashed color-mix(in srgb,currentColor 55%,transparent);border-radius:50%}
-#tomas .hecha svg{border-color:transparent;background:var(--color);color:var(--tinta)}
+#tomas .hecha svg{border-color:transparent;background:var(--exito);color:var(--tinta)}
 #tomas .ahora{background:var(--suave);font-weight:800}
 
 #caras{display:flex;gap:10px}
@@ -135,7 +145,7 @@ header{flex:none;display:flex;align-items:center;justify-content:space-between;g
 @media(min-width:760px){
   body{flex-direction:row;justify-content:center;align-items:center;gap:48px;padding:24px}
   #prueba{flex-direction:column;align-items:stretch;width:250px;font-size:18px}#prueba p{font-size:24px;font-weight:700}
-  #prueba{overflow:visible}#casos{flex-direction:column}#prueba #casos{gap:5px}#prueba #personajes{margin-bottom:16px}#personajes button{flex:1;text-align:center}#prueba button{min-height:46px;padding:5px 18px;border-radius:24px;font-size:17px;white-space:normal}
+  #prueba{overflow:visible}#casos{flex-direction:column}#prueba #casos{gap:5px}#prueba :is(#personajes,#estilos){margin-bottom:16px}:is(#personajes,#estilos) button{flex:1;text-align:center}#prueba button{min-height:46px;padding:5px 18px;border-radius:24px;font-size:17px;white-space:normal}
   #app{flex:none;width:390px;height:min(760px,100%);margin:0;border-radius:32px}
 }
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}

@@ -48,7 +48,7 @@
     mandar('animo', app.dataset.animo + ':' + [cabeza, m, cuerpo].filter(Boolean).join());
   }
   const hablar = palabra => { mandar('boca', palabra); cara.boca(palabra); };
-  const callar = () => Voz.callar(hablar);
+  const callar = () => Locutor.callar(hablar);
   let llego;
   const listo3D = new Promise(ok => { llego = ok; });
   // No se mira quién envía el aviso: Safari a veces no dice que es el marco. Da igual, porque solo sirve para volver a colocar a Medimé
@@ -199,9 +199,9 @@
   }
   const claseDe = (b, i) => [b.grave ? 'grave' : b.igual ? 'igual' : i ? '' : 'principal', b.apagado ? 'apagado' : ''].join(' ').trim();
   const pintarBotones = lista => uno('#botones').replaceChildren(...lista.map((b, i) => crear('button', { type: 'button', className: claseDe(b, i), disabled: !!b.apagado, onclick: () => tocar(b.hacer) }, b.texto)));
-  // El globo del guion solo se dice de viva voz: escrito sobraba
-  const loQueLee = r => [r.globo, r.titulo, r.texto].filter(Boolean).join(' ');
-  const leer = r => Voz.decir(loQueLee(r), hablar);
+  const leer = r => Locutor.decir(r.audios, hablar);
+  // Para el panel de la prueba que enseña y cambia lo que se dice (editor-frases.js)
+  const avisar = r => document.dispatchEvent(new CustomEvent('visita:pinta', { detail: { pantalla: estado.pantalla, frases: r.frases } }));
 
   let ocupado = 0;
   function esperar() {
@@ -217,7 +217,7 @@
     pintarLista(r); pintarProgreso(r); pintarCaras(r.caras); pintarBotones(r.botones);
     uno('#deshacer').hidden = !r.deshacer; uno('#nota').hidden = true;
     cara.gesto(Cara.para(estado.pantalla, app.dataset.luz)); if (r.pegatina) Cara.retrato(uno('#premio canvas'), 'contenta-' + estado.ids.at(-1));
-    encuadrar(); mandarAnimo();
+    encuadrar(); mandarAnimo(); avisar(r);
     return r;
   }
   function ir(nuevo) {
@@ -239,6 +239,8 @@
 
   // ---------- Voz ----------
   const pintarVoz = () => { uno('#voz').innerHTML = dibujoVoz(!Voz.callada()); uno('#voz').ariaChecked = String(!Voz.callada()); };
+  // Con la voz apagada, encenderla ya lo lee
+  const escuchar = () => { if (Voz.callada()) uno('#voz').click(); else leer(GuionVisita.pantalla(estado)); };
   uno('#voz').onclick = () => { Voz.activar(Voz.callada()); pintarVoz(); if (Voz.callada()) callar(); else leer(GuionVisita.pantalla(estado)); };
 
   pintarVoz();
@@ -247,5 +249,5 @@
   personaje(solo ?? (['cara', 'cerca'].find(cual => pide.has(cual)) ?? 'pastilla'));
   estilo(estiloPedido()); if (solo) segunDireccion(); else caso('toca');
   // Si el 3D no llega, se sigue sin él
-  window.Visita = { caso, personaje, estilo, cara: cara.estado, pantalla: () => estado.pantalla, listo: esCara() ? Promise.resolve() : Promise.race([listo3D, new Promise(ok => setTimeout(ok, 15_000))]) };
+  window.Visita = { caso, personaje, estilo, escuchar, cara: cara.estado, pantalla: () => estado.pantalla, listo: esCara() ? Promise.resolve() : Promise.race([listo3D, new Promise(ok => setTimeout(ok, 15_000))]) };
 })();

@@ -48,7 +48,7 @@
     mandar('animo', app.dataset.animo + ':' + [cabeza, m, cuerpo].filter(Boolean).join());
   }
   const hablar = palabra => { mandar('boca', palabra); cara.boca(palabra); };
-  const callar = () => Voz.callar(hablar);
+  const callar = () => Locutor.callar(hablar);
   let llego;
   const listo3D = new Promise(ok => { llego = ok; });
   // No se mira quién envía el aviso: Safari a veces no dice que es el marco. Da igual, porque solo sirve para volver a colocar a Medimé
@@ -74,13 +74,15 @@
     app.style.setProperty('--cielo', tarjeta + 'px');
   }
   // De cerca, solo la cabeza: de lado a lado, y con la junta del cuerpo escondida detrás de la tarjeta. Si no hay sitio para la cara, más pequeña
-  const JUNTA = .496, CARA = .345, CABEZA = .517, HOLGURA = .03, ANCHA = .515;   // lo que hay de los pies a la junta y, de ella para arriba, a lo alto de los ojos y de la cabeza, y lo que se esconde de más, por si se balancea; y lo que mide de ancho. Respecto a todo él
+  const JUNTA = .496, CARA = .385, CABEZA = .497, HOLGURA = .03, ANCHA = .515, ALZA = .097, MIDE = 2.06;   // lo que hay de los pies a la junta y, de ella para arriba, a lo alto de los ojos y de la cabeza, y lo que se esconde de más, por si se balancea; lo que mide de ancho; y cuánto se le alza la cara. Respecto a todo él, que mide MIDE en la escena
   function encuadrarCerca(caja, hueco) {
-    const tarjeta = hueco.bottom - caja.top, alto = Math.min(caja.width * 2.2, (tarjeta + CURVA - 40) / (CARA - HOLGURA));
+    const tarjeta = hueco.bottom - caja.top, alto = Math.min(caja.width * 2.08, (tarjeta + CURVA - 30) / (CARA - HOLGURA));
     // La junta, por debajo de la curva allí donde acaba la cabeza: si es más estrecha que la pantalla, la curva aún ha bajado poco
-    const llega = Math.min(1, alto * ANCHA / caja.width), junta = tarjeta + CURVA * (1 - Math.sqrt(1 - llega ** 2)) + alto * HOLGURA + 8;
-    mandar('encuadre', JSON.stringify({ pies: junta + alto * JUNTA, alto, cerca: true }));
-    app.style.setProperty('--cielo', junta - alto * CABEZA + 85 + 'px');   // las estrellas, en las esquinas que deja libres
+    const llega = Math.min(1, alto * ANCHA / caja.width), junta = tarjeta + CURVA * (1 - Math.sqrt(1 - llega ** 2)) + alto * HOLGURA + 10;
+    // Si aún sobra sitio, sube hasta la cabecera. La cara, alzada para que la boca no quede tapada, vuelve mientras a su sitio de siempre; a partir de ahí, solo la mitad, para no dejar mucho color debajo de la boca
+    const cabeza = junta - alto * CABEZA, sobra = Math.max(0, cabeza - (hueco.top - caja.top) - 8), sube = Math.min(sobra, (sobra + alto * ALZA) / 2);
+    mandar('encuadre', JSON.stringify({ pies: junta - sube + alto * JUNTA, alto, cerca: true, alza: Math.max(0, ALZA - sube / alto) * MIDE, estira: sube / alto }));
+    app.style.setProperty('--cielo', cabeza - sube + 69 + 'px');   // las estrellas, en las esquinas que deja libres
   }
   // El día, en una sola franja pegada a la tarjeta y con su misma curva, que es media elipse, partida en un tramo por toma. Devuelve lo que ocupa; en su día no sale: ya está en la lista
   function curvarFranja(hueco, ancho) {
@@ -120,16 +122,29 @@
   });
 
   // ---------- Los personajes: la pastilla en 3D, que solo se carga si se usa, entera o de cerca, o la cara a pantalla completa ----------
-  const PERSONAJES = { pastilla: 'La pastilla', cerca: 'De cerca', cara: 'La cara' };
+  // «cerca» es la pastilla ampliada: se pasa de una a otra al tocarla
+  const PERSONAJES = { pastilla: 'La pastilla', cara: 'La cara' }, OTRA = { pastilla: 'cerca', cerca: 'pastilla' };
   function personaje(cual) {
     app.dataset.personaje = cual; cara.vivir(cual === 'cara');
     if (cual !== 'cara' && !marco.getAttribute('src')) marco.src = marco.dataset.src;
-    document.querySelectorAll('#personajes button').forEach(b => { b.ariaPressed = String(b.dataset.personaje === cual); });
+    document.querySelectorAll('#personajes button').forEach(b => { b.ariaPressed = String((b.dataset.personaje === 'cara') === esCara()); });
+    uno('#acercar').ariaLabel = cual === 'cerca' ? 'Ver a Medimé entero' : 'Ver a Medimé de cerca';
     encuadrar();
   }
   uno('#personajes').append(...Object.entries(PERSONAJES).map(([cual, nombre]) => {
     const b = crear('button', { type: 'button', onclick: () => personaje(cual) }, nombre);
     b.dataset.personaje = cual; return b;
+  }));
+
+  // ---------- El estilo: de color, o de cristal (cristal.css). Solo cambia el acabado: las formas son las mismas ----------
+  const ESTILOS = { color: 'Color', cristal: 'Cristal' };
+  function estilo(cual) {
+    app.dataset.estilo = cual;
+    document.querySelectorAll('#estilos button').forEach(b => { b.ariaPressed = String(b.dataset.estilo === cual); });
+  }
+  uno('#estilos').append(...Object.entries(ESTILOS).map(([cual, nombre]) => {
+    const b = crear('button', { type: 'button', onclick: () => estilo(cual) }, nombre);
+    b.dataset.estilo = cual; return b;
   }));
 
   // ---------- Dibujos ----------
@@ -184,9 +199,9 @@
   }
   const claseDe = (b, i) => [b.grave ? 'grave' : b.igual ? 'igual' : i ? '' : 'principal', b.apagado ? 'apagado' : ''].join(' ').trim();
   const pintarBotones = lista => uno('#botones').replaceChildren(...lista.map((b, i) => crear('button', { type: 'button', className: claseDe(b, i), disabled: !!b.apagado, onclick: () => tocar(b.hacer) }, b.texto)));
-  // El globo del guion solo se dice de viva voz: escrito sobraba
-  const loQueLee = r => [r.globo, r.titulo, r.texto].filter(Boolean).join(' ');
-  const leer = r => Voz.decir(loQueLee(r), hablar);
+  const leer = r => Locutor.decir(r.audios, hablar);
+  // Para el panel de la prueba que enseña y cambia lo que se dice (editor-frases.js)
+  const avisar = r => document.dispatchEvent(new CustomEvent('visita:pinta', { detail: { pantalla: estado.pantalla, frases: r.frases } }));
 
   let ocupado = 0;
   function esperar() {
@@ -202,7 +217,7 @@
     pintarLista(r); pintarProgreso(r); pintarCaras(r.caras); pintarBotones(r.botones);
     uno('#deshacer').hidden = !r.deshacer; uno('#nota').hidden = true;
     cara.gesto(Cara.para(estado.pantalla, app.dataset.luz)); if (r.pegatina) Cara.retrato(uno('#premio canvas'), 'contenta-' + estado.ids.at(-1));
-    encuadrar(); mandarAnimo();
+    encuadrar(); mandarAnimo(); avisar(r);
     return r;
   }
   function ir(nuevo) {
@@ -220,14 +235,19 @@
     navigator.vibrate?.(30); ir(nuevo);
   }
   uno('#deshacer').onclick = () => tocar('deshacer'); uno('#progreso').onclick = () => tocar('dia');
+  uno('#acercar').onclick = () => { navigator.vibrate?.(30); personaje(OTRA[app.dataset.personaje]); };
 
   // ---------- Voz ----------
   const pintarVoz = () => { uno('#voz').innerHTML = dibujoVoz(!Voz.callada()); uno('#voz').ariaChecked = String(!Voz.callada()); };
+  // Con la voz apagada, encenderla ya lo lee
+  const escuchar = () => { if (Voz.callada()) uno('#voz').click(); else leer(GuionVisita.pantalla(estado)); };
   uno('#voz').onclick = () => { Voz.activar(Voz.callada()); pintarVoz(); if (Voz.callada()) callar(); else leer(GuionVisita.pantalla(estado)); };
 
   pintarVoz();
-  const solo = document.body.dataset.solo;
-  personaje(solo ?? (['cara', 'cerca'].find(cual => new URLSearchParams(location.search).has(cual)) ?? 'pastilla')); if (solo) segunDireccion(); else caso('toca');
+  const solo = document.body.dataset.solo, pide = new URLSearchParams(location.search);
+  const estiloPedido = () => pide.has('cristal') ? 'cristal' : app.dataset.estilo;   // visita.html?cristal abre así
+  personaje(solo ?? (['cara', 'cerca'].find(cual => pide.has(cual)) ?? 'pastilla'));
+  estilo(estiloPedido()); if (solo) segunDireccion(); else caso('toca');
   // Si el 3D no llega, se sigue sin él
-  window.Visita = { caso, personaje, cara: cara.estado, pantalla: () => estado.pantalla, listo: esCara() ? Promise.resolve() : Promise.race([listo3D, new Promise(ok => setTimeout(ok, 15_000))]) };
+  window.Visita = { caso, personaje, estilo, escuchar, cara: cara.estado, pantalla: () => estado.pantalla, listo: esCara() ? Promise.resolve() : Promise.race([listo3D, new Promise(ok => setTimeout(ok, 15_000))]) };
 })();

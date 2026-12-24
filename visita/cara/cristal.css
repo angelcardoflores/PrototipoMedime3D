@@ -1,0 +1,40 @@
+/* El estilo de cristal (glassmorphism): fondos de varias luces de color, las de paleta.js, y encima la tarjeta y la franja, de vidrio esmerilado, con la misma forma que en el de color. Va detrás de visita.css y solo cambia lo que hay dentro de #app[data-estilo=cristal]: sin él, todo queda como estaba.
+   #app#app: para mandar sobre los colores de cada toma sin repetirlos aquí uno a uno.
+   vidrio: el de la tarjeta, lo mínimo para un contraste de 7 con lo que quede detrás. brillo: el reflejo que la cruza. canto: el filo de luz que recorre el arco. sombra: del color de la escena */
+#app#app[data-estilo=cristal]{--vidrio:#ffffffa6;--brillo:linear-gradient(155deg,#ffffff80,#ffffff1a 42%,#ffffff40);--canto:#fff;--suave:#ffffff80;--voz:#ffffff73;--sombra:#5b3a7a;--texto:var(--tinta);--fuerte:var(--tinta);--sobre:#fff}
+#app#app[data-estilo=cristal][data-luz=noche]{--vidrio:#141b4f8f;--brillo:linear-gradient(155deg,#ffffff1f,#ffffff05 42%,#ffffff12);--canto:#ffffff8c;--suave:#0d123a66;--voz:#ffffff1c;--sombra:#05081f;--texto:var(--crema);--fuerte:var(--crema);--sobre:var(--tinta)}
+/* De cerca, detrás está su cuerpo, que es claro */
+#app#app[data-estilo=cristal][data-luz=noche][data-personaje=cerca]{--vidrio:#141b4fe1;--brillo:linear-gradient(155deg,#ffffff14,#ffffff05 42%,#ffffff0a)}
+
+/* ---------- Las luces del fondo, también detrás de la cara ---------- */
+.ayunas{--a:var(--ayunas-luz1);--b:var(--ayunas-luz2);--c:var(--ayunas-luz3);--d:var(--ayunas-luz4);--e:var(--ayunas-luz5)}
+.desayuno{--a:var(--desayuno-luz1);--b:var(--desayuno-luz2);--c:var(--desayuno-luz3);--d:var(--desayuno-luz4);--e:var(--desayuno-luz5)}
+.comida{--a:var(--comida-luz1);--b:var(--comida-luz2);--c:var(--comida-luz3);--d:var(--comida-luz4);--e:var(--comida-luz5)}
+.cena{--a:var(--cena-luz1);--b:var(--cena-luz2);--c:var(--cena-luz3);--d:var(--cena-luz4);--e:var(--cena-luz5)}
+.noche{--a:var(--noche-luz1);--b:var(--noche-luz2);--c:var(--noche-luz3);--d:var(--noche-luz4);--e:var(--noche-luz5)}
+.calma{--a:var(--calma-luz1);--b:var(--calma-luz2);--c:var(--calma-luz3);--d:var(--calma-luz4);--e:var(--calma-luz5)}
+.oro{--a:var(--oro-luz1);--b:var(--oro-luz2);--c:var(--oro-luz3);--d:var(--oro-luz4);--e:var(--oro-luz5)}
+#app#app[data-estilo=cristal] #fondos{display:block}
+#app#app[data-estilo=cristal] #fondos i{background:radial-gradient(75% 48% at 8% 6%,var(--a),#0000),radial-gradient(80% 46% at 100% 26%,var(--b),#0000),radial-gradient(85% 50% at 0% 66%,var(--c),#0000),radial-gradient(90% 55% at 95% 96%,var(--d),#0000),var(--e)}
+
+/* ---------- El vidrio ---------- */
+#app#app[data-estilo=cristal] #tarjeta{background:var(--brillo) var(--vidrio);-webkit-backdrop-filter:blur(18px) saturate(1.3);backdrop-filter:blur(18px) saturate(1.3);box-shadow:inset 0 2px 0 var(--canto),inset 0 22px 24px -22px var(--canto)}
+#app[data-estilo=cristal] #voz{-webkit-backdrop-filter:blur(12px);backdrop-filter:blur(12px);box-shadow:inset 0 0 0 1.5px color-mix(in srgb,var(--canto) 60%,#0000)}
+/* El día: la misma franja, con cada tramo de vidrio y su filo de luz arriba: el arco es el de toda la franja, y cada uno recorta su trozo */
+#app#app[data-estilo=cristal] #pegatinas i{background:linear-gradient(#ffffff8c,#ffffff38 60%);-webkit-backdrop-filter:blur(8px) saturate(1.3);backdrop-filter:blur(8px) saturate(1.3)}
+#app#app[data-estilo=cristal][data-luz=noche] #pegatinas i{background:linear-gradient(#ffffff40,#ffffff1c 60%)}
+#app[data-estilo=cristal] #pegatinas i::before{background:linear-gradient(#ffffff80,#fff0 65%) var(--exito)}
+#app[data-estilo=cristal] #pegatinas i::after{content:'';position:absolute;inset:0;border-radius:50% 50% 0 0/20px 20px 0 0;box-shadow:inset 0 1.5px 0 var(--canto)}
+
+/* ---------- Los botones ---------- */
+#app[data-estilo=cristal] :is(#botones,#caras) button,#app[data-estilo=cristal] #lista button{box-shadow:inset 0 1px 0 #fff,inset 0 0 0 1px #ffffff80,0 6px 14px -9px color-mix(in srgb,var(--sombra) 60%,#0000)}
+#app[data-estilo=cristal][data-luz=noche] :is(#botones,#caras,#lista) button{box-shadow:inset 0 1px 0 #ffffff59,inset 0 0 0 1px #ffffff2e}
+#app[data-estilo=cristal] #botones .principal{background:linear-gradient(115deg,#3a3f8f,#23284a 48%,#5a2f7c);box-shadow:inset 0 1px 0 #ffffff80,0 12px 24px -10px color-mix(in srgb,var(--sombra) 80%,#0000)}
+#app[data-estilo=cristal][data-luz=noche] #botones .principal{background:linear-gradient(115deg,#fff,#fff1de 45%,#ffd9ec)}
+#app[data-estilo=cristal] #tomas .ahora{box-shadow:inset 0 0 0 1px #ffffff80}
+#app[data-estilo=cristal] #lista li{border-top-color:#ffffff80}#app[data-estilo=cristal][data-luz=noche] #lista li{border-top-color:#ffffff26}
+
+@media (prefers-reduced-transparency:reduce){#app#app[data-estilo=cristal]{--vidrio:#f7f3fc}#app#app[data-estilo=cristal][data-luz=noche]{--vidrio:#1a2158}}
+
+/* De noche el icono de la voz va claro también con la cara */
+#app[data-estilo=cristal][data-luz=noche] #voz{color:var(--crema)}
